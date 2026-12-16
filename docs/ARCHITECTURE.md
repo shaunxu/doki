@@ -146,7 +146,7 @@ doki/
 | `pnpm check` | 类型检查 + 测试 + 构建，提交前运行 |
 | `pnpm clean` | 清理构建产物 |
 
-CI：`.github/workflows/ci.yml` 在每次推送和 PR 时运行 `pnpm check`。
+CI：`.github/workflows/ci.yml` 在每次推送和 PR 时运行 `pnpm check`；PR 还会检查分支名、提交信息和 PR 标题，规范见 `CONTRIBUTING.md`。
 
 只针对单个包：`pnpm --filter @doki/core test`、`pnpm --filter @doki/cli build`。
 

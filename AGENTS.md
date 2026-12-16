@@ -66,7 +66,13 @@ pnpm monorepo，Node 24，TypeScript，ESM。
 
 ## 工作流程
 
+- **所有改动都走分支 + PR**，不直接推送 `main`。CI 通过后才能合并。
+- **分支名**：`<type>/<kebab-case-描述>`，如 `feat/mine-command`、`fix/verify-timeout`。type 与提交类型相同。
+- **提交信息**遵循 Conventional Commits（commitlint 检查）：`<type>(<scope>): <subject>`，英文、小写开头、不加句号，如 `feat(core): add fail-to-pass verification`。
+  - type：build、chore、ci、docs、feat、fix、perf、refactor、revert、style、test
+  - scope 可省略，可选值见 `commitlint.config.js` 的 `SCOPES`；新增包时同步添加
+- PR 标题也要符合提交规范（squash 合并时会成为 main 上的提交信息）。
 - **提交前必须运行 `pnpm check` 并全部通过。**
-- 提交信息用英文祈使句，例如 `Add fail-to-pass verification`。
+- 详细说明见 `CONTRIBUTING.md`。
 - 改动架构、命令或约定时，同步更新 `docs/ARCHITECTURE.md` 和本文件。
 - 未经用户要求，不要提交、推送或发布 npm 包。
