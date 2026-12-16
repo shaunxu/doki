@@ -2,11 +2,24 @@
 
 ## 流程
 
-1. 从最新的 `main` 创建分支，分支名符合下面的规范。
-2. 提交改动，提交信息符合 Conventional Commits。
-3. 本地运行 `pnpm check`（类型检查 + 测试 + 构建）。
-4. 推送分支，创建 PR，PR 标题同样符合提交规范。
-5. CI 全部通过后合并到 `main`。
+1. 找到或新建对应的 Issue。
+2. 从最新的 `main` 创建分支，分支名符合下面的规范。
+3. 提交改动，提交信息符合 Conventional Commits。
+4. 本地运行 `pnpm check`（类型检查 + 测试 + 构建）。
+5. 推送分支，创建 PR：PR 标题同样符合提交规范，描述中写 `Closes #<编号>`。
+6. CI 全部通过后 squash 合并到 `main`，Issue 自动关闭。
+
+## Issue
+
+任务都记录在 GitHub Issues 中，新建时使用模板（功能需求或缺陷报告）。
+
+| 标签 | 用途 |
+|---|---|
+| `type:*` | 与提交类型对应：feat、fix、docs、refactor、test、perf、build、ci、chore |
+| `scope:*` | 与提交 scope 对应：repo、deps、schema、core、testkit、adapters、cli；`scope:report` 为计划中的报表包预留 |
+| `priority:high` / `priority:low` | 优先级，可选 |
+
+版本计划用 milestone 管理，当前是 `v0.1`（MVP）。Issue 之间的依赖写在正文的“依赖”一节。
 
 **不要直接推送 `main`。**
 
@@ -37,10 +50,17 @@ type 与提交类型一致：build、chore、ci、docs、feat、fix、perf、ref
 |---|---|---|
 | 提交信息 | `commit-msg` hook | 检查 PR 内所有提交 |
 | 分支名 | `pre-push` hook | 检查 PR 的源分支 |
-| 禁止直接推送 main | `pre-push` hook | — |
+| 禁止直接推送 main | `pre-push` hook | GitHub 分支保护 |
 | PR 标题 | — | 检查 |
 | 类型检查、测试、构建 | 手动 `pnpm check` | 每次推送和 PR |
 
 手动检查：`pnpm lint:branch`（当前分支名）、`pnpm lint:commits`（相对 `origin/main` 的提交）。
 
 本地 hook 可以用 `--no-verify` 绕过，但 CI 的检查绕不过去。
+
+## main 分支保护
+
+- 必须通过 PR 合并，且 `check` 和 `conventions` 两项检查通过、分支与 `main` 保持同步
+- 只允许 squash 合并，提交标题取自 PR 标题；合并后自动删除源分支
+- 禁止强制推送和删除 `main`
+- 仓库管理员可以绕过上述规则强制合并，仅用于紧急情况

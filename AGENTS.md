@@ -66,6 +66,8 @@ pnpm monorepo，Node 24，TypeScript，ESM。
 
 ## 工作流程
 
+- **任务用 GitHub Issues 管理。**动手前先找对应的 Issue（`gh issue list`），没有就先建一个：加上 `type:*` 和 `scope:*` 标签，归入对应的 milestone（当前是 `v0.1`）。依赖关系写在 Issue 正文的“依赖”一节。
+- PR 描述写 `Closes #<编号>`，合并后 Issue 自动关闭。
 - **所有改动都走分支 + PR**，不直接推送 `main`。CI 通过后才能合并。
 - **分支名**：`<type>/<kebab-case-描述>`，如 `feat/mine-command`、`fix/verify-timeout`。type 与提交类型相同。
 - **提交信息**遵循 Conventional Commits（commitlint 检查）：`<type>(<scope>): <subject>`，英文、小写开头、不加句号，如 `feat(core): add fail-to-pass verification`。
