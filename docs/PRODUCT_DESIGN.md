@@ -1,4 +1,4 @@
-# 编码 Agent 实验评估账本：产品逻辑
+# Doki：编码 Agent 实验评估账本——产品逻辑
 
 2026-12-16
 
@@ -115,8 +115,8 @@
 账本是仓库内的一个目录，SQLite 存结构化结果，文件存原始产出，无需任何服务：
 
 ```
-.ledger/
-├─ ledger.db          所有 Run 的结构化结果
+.doki/
+├─ doki.db            所有 Run 的结构化结果
 └─ runs/
    └─ 2026-12-16-a1b2/
       ├─ diff.patch   Agent 的改动
@@ -200,18 +200,18 @@ CLI 是主入口，本地 HTML 报表负责展示，MCP 只做查询和上报。
 ### CLI 命令
 
 ```bash
-ledger init                                   # 在仓库初始化
-ledger mine --since 6m                        # 自动筛选并验证候选题
-ledger suite draft --size 20                  # 分层挑选，给出建议题目
-ledger suite review                           # 逐题确认、改写题面
-ledger suite save bugfix-v1                   # 固定成题目集
-ledger config add sonnet-default              # 定义 Agent 配置
-ledger run --suite bugfix-v1 --config A --repeat 3
-ledger baseline set --suite bugfix-v1 --config A
-ledger regress --suite bugfix-v1 --config B   # 对比基线，判定是否达标
-ledger compare --configs A,B                  # 历史累计对比
-ledger trend --config A --by model-version    # 版本变化趋势
-ledger report --open                          # 生成并打开本地 HTML 报表
+doki init                                   # 在仓库初始化
+doki mine --since 6m                        # 自动筛选并验证候选题
+doki suite draft --size 20                  # 分层挑选，给出建议题目
+doki suite review                           # 逐题确认、改写题面
+doki suite save bugfix-v1                   # 固定成题目集
+doki config add sonnet-default              # 定义 Agent 配置
+doki run --suite bugfix-v1 --config A --repeat 3
+doki baseline set --suite bugfix-v1 --config A
+doki regress --suite bugfix-v1 --config B   # 对比基线，判定是否达标
+doki compare --configs A,B                  # 历史累计对比
+doki trend --config A --by model-version    # 版本变化趋势
+doki report --open                          # 生成并打开本地 HTML 报表
 ```
 
 ### 本地 HTML 报表
