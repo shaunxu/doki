@@ -1,0 +1,27 @@
+{
+  "name": "doki-monorepo",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Doki — put your coding agent to the test, on your own code.",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "dev": "node --conditions=@doki/source apps/cli/src/bin.ts",
+    "start": "node apps/cli/dist/bin.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:agents": "DOKI_TEST_AGENTS=1 vitest run",
+    "check": "pnpm typecheck && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

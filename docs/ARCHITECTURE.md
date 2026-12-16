@@ -1,0 +1,151 @@
+# Doki 架构
+
+Doki 是一个 pnpm monorepo：`@doki/core` 是唯一的引擎，CLI、TUI、Web、桌面端、MCP 都只是它的调用界面。
+
+## 分层
+
+```mermaid
+graph TD
+  CLI[apps/cli] --> CORE
+  CLI --> ADAPTERS
+  TUI[apps/tui] --> CORE
+  MCP[apps/mcp] --> CORE
+  SERVER[packages/server<br/>本地 HTTP + WebSocket] --> CORE
+  WEB[apps/web<br/>Web / H5] --> CLIENT
+  DESKTOP[apps/desktop] --> WEB
+  DESKTOP -.启动.-> SERVER
+  CLIENT[packages/client<br/>类型化 API 客户端] -.HTTP/WS.-> SERVER
+  CLIENT --> SCHEMA
+  CORE[packages/core<br/>引擎] --> SCHEMA
+  ADAPTERS[packages/adapters/*<br/>Claude Code / OpenCode] --> SCHEMA[packages/schema<br/>类型与校验，浏览器可用]
+```
+
+- **CLI、TUI、MCP** 运行在 Node 中，直接调用 core。
+- **Web、H5、桌面端**运行在浏览器环境，通过 client 访问本地服务 `doki serve`，由服务调用 core。core 需要执行 git、启动 Agent 进程、读写 SQLite，这些在浏览器里做不到。
+- **schema** 只包含类型和校验，不依赖 Node，前后端共用。
+- **适配器由界面层注入 core**：core 只认识 `AgentAdapter` 接口，不依赖任何具体宿主。CLI 把内置适配器传给 `createDoki({ adapters })`。
+
+## 依赖规则
+
+1. 依赖只能向下：apps → server / client → core → schema；adapters → schema。下层不引用上层。
+2. **浏览器代码（web、client、schema）不能引用 core 或任何 Node API。**schema 和适配器的 tsconfig 设置了 `types: []`，引用 Node 类型会编译失败。
+3. **core 不碰界面**：不打印输出、不读键盘输入，只返回数据、发出事件，由各界面决定怎么展示。
+4. **适配器是纯描述**：只负责把一次运行描述成要执行的命令（`buildInvocation`），实际执行由 core 完成。新增宿主就是新增一个适配器包。
+5. **不提前建空包**：表中标为“以后”的包，等真正开发时再建。
+
+## 目录结构
+
+```
+doki/
+├─ apps/
+│  ├─ cli/                  @doki/cli，提供 `doki` 命令              （已建）
+│  ├─ tui/                  终端交互界面                              （以后）
+│  ├─ web/                  Web 界面，兼容 H5                         （以后）
+│  ├─ desktop/              桌面端，包装 web 并启动本地服务           （以后）
+│  └─ mcp/                  MCP 服务                                  （以后）
+├─ packages/
+│  ├─ schema/               @doki/schema，类型与校验                  （已建）
+│  ├─ core/                 @doki/core，引擎                          （已建）
+│  ├─ adapters/
+│  │  ├─ claude-code/       @doki/adapter-claude-code                 （已建）
+│  │  └─ opencode/          @doki/adapter-opencode                    （已建）
+│  ├─ testkit/              @doki/testkit，测试工具，不对外发布       （已建）
+│  ├─ report/               静态 HTML 报表                            （以后）
+│  ├─ server/               本地 HTTP + WebSocket 服务                （以后）
+│  └─ client/               web / desktop 使用的 API 客户端           （以后）
+├─ docs/
+│  ├─ PRODUCT_DESIGN.md     产品逻辑
+│  ├─ ARCHITECTURE.md       本文件
+│  └─ adr/                  架构决策记录（按需添加）
+├─ package.json             根脚本与开发工具
+├─ pnpm-workspace.yaml
+├─ tsconfig.base.json       所有包共享的编译选项
+├─ tsconfig.json            构建入口（project references）
+├─ tsconfig.check.json      类型检查入口（含测试代码）
+├─ vitest.config.ts         测试入口，每个包是一个 Vitest project
+└─ vitest.shared.ts         各包共享的 Vitest 配置
+```
+
+### core 内部模块
+
+已建：`git/`（git 操作）、`agents/`（宿主检测）、`doki.ts`（门面 `createDoki`）。
+
+计划中：
+
+| 模块 | 职责 |
+|---|---|
+| `config/` | 加载 `doki.config.ts` |
+| `mine/` | 从 git 历史筛选候选题 |
+| `verify/` | fail-to-pass 验证 |
+| `suite/` | 题目集的创建、版本、读写 |
+| `runner/` | 调度运行、worktree / Docker 隔离、执行适配器给出的命令 |
+| `judge/` | 四层评判标尺 |
+| `ledger/` | SQLite（`node:sqlite`）存储与迁移 |
+| `analysis/` | 汇总、基线对比、达标判定、帕累托前沿 |
+| `events/` | 进度事件，供各界面显示实时进度 |
+
+## 技术选型
+
+| 用途 | 选择 |
+|---|---|
+| 运行时 | Node 24 LTS（`.nvmrc`） |
+| 包管理 | pnpm workspaces（版本锁定在 `packageManager` 字段，可用 corepack 自动获取） |
+| 语言 | TypeScript 严格模式，只用可擦除语法（`erasableSyntaxOnly`） |
+| 构建 | `tsc -b`（project references），每个包输出到 `dist/` |
+| CLI 框架 | commander |
+| 测试 | Vitest |
+
+## 源码直连：`@doki/source` 条件
+
+每个包的 `exports` 都有三个条件：
+
+```json
+".": {
+  "@doki/source": "./src/index.ts",
+  "types": "./dist/index.d.ts",
+  "default": "./dist/index.js"
+}
+```
+
+- **开发和测试**时启用 `@doki/source` 条件，包之间的引用直接指向 `src/*.ts`，**不需要先构建**。Node 24 能直接运行 TS（类型剥离），Vitest 和 `tsconfig.check.json` 也启用了这个条件。
+- **构建和发布**时不启用该条件，引用走 `dist/`。
+- 包内相对引用写 `.ts` 后缀（如 `./git.ts`），构建时由 `rewriteRelativeImportExtensions` 改写为 `.js`。
+
+## 测试
+
+### 分层
+
+| 层级 | 位置 | 内容 | 例子 |
+|---|---|---|---|
+| 单元测试 | `src/**/*.test.ts`，和被测代码放在一起 | 纯逻辑，不碰文件系统和进程 | 适配器的 `buildInvocation` |
+| 集成测试 | `src/**/*.test.ts` | 真实的 git 和文件系统，使用临时目录 | core 的 git 操作、宿主检测 |
+| 端到端测试 | `apps/*/test/*.e2e.test.ts` | 作为子进程启动真实的 CLI | `doki --version`、`doki doctor --json` |
+| 真实宿主检测 | 端到端测试中用 `it.runIf(process.env.DOKI_TEST_AGENTS)` 标记 | 检查本机真实安装的 Claude Code / OpenCode | `pnpm test:agents` |
+
+### 原则
+
+- **测试永远不调用真实模型**：不花钱、结果确定、离线可跑。需要 Agent 的地方使用 `@doki/testkit` 的 `fakeAdapter()`，它用本机的 `node` 模拟一个宿主。
+- **测试仓库在运行时生成**：用 `createTempRepo([...commits])` 在临时目录建 git 仓库并写入提交，测试结束后删除。不在仓库里提交嵌套的 `.git` 样例。
+- **界面层通过依赖注入测试**：CLI 的 `run(argv, { io, adapters })` 允许替换输出和适配器，单元测试不必启动子进程。
+- 测试代码同样参与类型检查（`pnpm typecheck`），但不进入构建产物。
+
+## 常用命令
+
+在仓库根目录执行：
+
+| 命令 | 作用 |
+|---|---|
+| `pnpm install` | 安装依赖 |
+| `pnpm dev <args>` | 从源码运行 CLI，无需构建，例如 `pnpm dev doctor` |
+| `pnpm build` | 构建所有包（`tsc -b`） |
+| `pnpm start <args>` | 运行构建后的 CLI，例如 `pnpm start doctor` |
+| `pnpm test` | 运行所有测试 |
+| `pnpm test:watch` | 监听模式 |
+| `pnpm test:agents` | 额外检查本机真实安装的宿主（不调用模型） |
+| `pnpm typecheck` | 类型检查，包括测试代码 |
+| `pnpm check` | 类型检查 + 测试 + 构建，提交前运行 |
+| `pnpm clean` | 清理构建产物 |
+
+只针对单个包：`pnpm --filter @doki/core test`、`pnpm --filter @doki/cli build`。
+
+在 Vitest 里只跑某个项目：`pnpm test --project core`。

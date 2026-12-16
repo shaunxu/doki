@@ -1,0 +1,23 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/schema"
+    },
+    {
+      "path": "packages/testkit"
+    },
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/adapters/claude-code"
+    },
+    {
+      "path": "packages/adapters/opencode"
+    },
+    {
+      "path": "apps/cli"
+    }
+  ]
+}

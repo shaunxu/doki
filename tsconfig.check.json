@@ -1,0 +1,27 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "customConditions": [
+      "@doki/source"
+    ]
+  },
+  "include": [
+    "packages/*/src",
+    "packages/*/test",
+    "packages/adapters/*/src",
+    "packages/adapters/*/test",
+    "apps/*/src",
+    "apps/*/test",
+    "**/vitest.config.ts",
+    "vitest.shared.ts"
+  ],
+  "exclude": [
+    "**/node_modules",
+    "**/dist"
+  ]
+}

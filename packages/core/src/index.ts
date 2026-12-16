@@ -1,0 +1,9 @@
+// @doki/core — the engine. Every surface (cli, tui, server, mcp) calls into this.
+// Rules: no console output, no prompts, no UI; return data and emit events.
+
+export { CORE_VERSION } from './version.ts';
+export { createDoki } from './doki.ts';
+export type { Doki, DokiOptions, RepoInfo } from './doki.ts';
+export { detectAgent } from './agents/detect.ts';
+export type { AgentDetection } from './agents/detect.ts';
+export { git, headCommit, isGitRepo } from './git/git.ts';
