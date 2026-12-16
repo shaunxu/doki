@@ -31,3 +31,39 @@ jobs:
       # Typecheck + tests + build. Real agent hosts are not installed here,
       # so the DOKI_TEST_AGENTS tests stay skipped.
       - run: pnpm check
+
+  conventions:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Untrusted values go through env, never straight into the script.
+      - name: Branch name
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: node scripts/check-branch.js "$HEAD_REF"
+
+      - name: Commit messages
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: pnpm exec commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+
+      # A squash merge uses the PR title as the commit message on main.
+      - name: PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$PR_TITLE" | pnpm exec commitlint --verbose

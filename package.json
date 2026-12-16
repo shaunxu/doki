@@ -17,10 +17,16 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:agents": "DOKI_TEST_AGENTS=1 vitest run",
-    "check": "pnpm typecheck && pnpm test && pnpm build"
+    "check": "pnpm typecheck && pnpm test && pnpm build",
+    "prepare": "husky",
+    "lint:commits": "commitlint --from origin/main --to HEAD --verbose",
+    "lint:branch": "node scripts/check-branch.js"
   },
   "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@types/node": "^24.19.5",
+    "husky": "^9.1.7",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
