@@ -79,14 +79,14 @@ doki/
 | `mine/` | 从 git 历史筛选候选题：文件分类、筛选规则、任务类型和难度的初步判断 | 已建 |
 | `verify/` | fail-to-pass 验证：在临时 worktree 中先确认原 commit 稳定通过，再确认父 commit + 新测试失败 | 已建 |
 | `suite/` | 题目集：分层挑选、题面草稿与泄露检查、手工录入、草稿校验、版本管理 | 已建 |
-| `runner/` | 调度运行、worktree / Docker 隔离、执行适配器给出的命令 | 计划中 |
+| `runner/` | 调度运行：每次 Run 一个 worktree，执行适配器给出的命令，Agent 结束后才放入验收测试 | 已建（Docker 隔离计划中） |
 | `judge/` | 四层评判标尺 | 计划中 |
 | `analysis/` | 汇总、基线对比、达标判定、帕累托前沿 | 计划中 |
-| `events/` | 进度事件，供各界面显示实时进度 | 计划中 |
+| `events/` | 进度事件（`RunEvent`），供各界面显示实时进度 | 已建 |
 
 ### 账本
 
-- 位置：被评估仓库下的 `.doki/doki.db`，原始产出放在 `.doki/runs/<run-id>/`（`diff.patch`、`trace.jsonl`、`test.log`）。
+- 位置：被评估仓库下的 `.doki/doki.db`，原始产出放在 `.doki/runs/<run-id>/`：`diff.patch`（Agent 的改动，不含之后放入的测试）、`agent-output.log`（宿主原始输出）、`test.log`（验收测试输出）、`setup.log`（如有安装命令）；`--keep-worktrees` 时还有 `worktree/`。
 - 迁移：`ledger/migrations.ts` 中的 `MIGRATIONS` 数组只能追加、不能修改已发布的条目；版本号记录在 `schema_version` 表。数据库版本比当前 doki 新时拒绝打开。
 - 表：`suites` + `suite_tasks`（题目集版本不可变）、`configs`（按 id + 内容哈希存储，配置修改后旧版本仍保留）、`runs`、`verdicts`。常用查询字段单独成列，完整对象以 JSON 存在 `data` 列。
 - 写入前用 `@doki/schema` 的校验函数校验；外键保证 Run 引用的题目集版本和配置哈希真实存在。
@@ -103,6 +103,7 @@ doki/
 | `doki suite review` | 校验草稿，检查题面是否泄露答案；有错误时退出码为 1 |
 | `doki suite save <name>` | 把草稿固定为题目集的新版本；题目未变时不保存；有泄露警告时需要 `--force` |
 | `doki suite list` | 列出题目集的最新版本 |
+| `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 写入账本；首次使用某个配置时用 `--adapter`（和 `--model`）定义它 |
 
 题面确认采用“编辑文件”的方式：core 不读取输入，交互式确认以后可以由 TUI 或 Web 界面在同一套 API 上实现。
 

@@ -5,6 +5,8 @@ import { headCommit, isGitRepo } from './git/git.ts';
 import { mine, type MineOptions, type MineResult } from './mine/mine.ts';
 import { verify, type VerifyOptions, type VerifyResult, type VerifyTarget } from './verify/verify.ts';
 import type { Candidate } from './mine/mine.ts';
+import type { Run } from '@doki/schema';
+import { startRun, type StartRunOptions } from './runner/service.ts';
 import {
   addManualTask,
   createDraft,
@@ -48,6 +50,8 @@ export interface Doki {
   /** Fixes the draft as a new (immutable) version of suite `name`. */
   saveSuite(name: string, options?: Parameters<typeof saveDraftAsSuite>[2]): ReturnType<typeof saveDraftAsSuite>;
   listSuites(): ReturnType<typeof listSuites>;
+  /** Runs a suite with one config, recording every run in the ledger. Emits progress through `onEvent`. */
+  run(options: StartRunOptions): Promise<Run[]>;
 }
 
 /** The facade every surface uses. */
@@ -77,5 +81,6 @@ export function createDoki(options: DokiOptions): Doki {
     reviewDraft: () => reviewCurrentDraft(repo),
     saveSuite: (name, options) => saveDraftAsSuite(repo, name, options),
     listSuites: () => listSuites(repo),
+    run: (options) => startRun(repo, adapters, options),
   };
 }

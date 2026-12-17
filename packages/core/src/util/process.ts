@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createWriteStream } from 'node:fs';
 
 export interface ShellResult {
   /** null when the process was killed (timeout or abort). */
@@ -16,6 +17,8 @@ export interface ShellOptions {
   signal?: AbortSignal;
   /** Characters of output to keep (the tail). Default 64 KiB. */
   maxOutput?: number;
+  /** Also write the complete output to this file. */
+  outputFile?: string;
 }
 
 /**
@@ -23,10 +26,20 @@ export interface ShellOptions {
  * The command runs in its own process group so a timeout kills everything it started.
  */
 export function runShell(command: string, options: ShellOptions): Promise<ShellResult> {
+  return runCommand('sh', ['-c', command], options);
+}
+
+/**
+ * Runs an executable with an argument array (no shell), in its own process group,
+ * with the same timeout, abort and output handling as `runShell`.
+ */
+export function runCommand(command: string, args: readonly string[], options: ShellOptions): Promise<ShellResult> {
   const max = options.maxOutput ?? 64 * 1024;
   const started = performance.now();
+  const file = options.outputFile ? createWriteStream(options.outputFile) : undefined;
+  const closeFile = () => new Promise<void>((done) => (file ? file.end(done) : done()));
   return new Promise((resolve, reject) => {
-    const child = spawn('sh', ['-c', command], {
+    const child = spawn(command, [...args], {
       cwd: options.cwd,
       env: { ...process.env, ...options.env },
       detached: true,
@@ -35,6 +48,7 @@ export function runShell(command: string, options: ShellOptions): Promise<ShellR
     let output = '';
     let timedOut = false;
     const append = (chunk: Buffer) => {
+      file?.write(chunk);
       output += chunk.toString();
       if (output.length > 2 * max) output = output.slice(-max);
     };
@@ -61,11 +75,12 @@ export function runShell(command: string, options: ShellOptions): Promise<ShellR
     child.on('error', (error) => {
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', onAbort);
-      reject(error);
+      void closeFile().then(() => reject(error));
     });
-    child.on('close', (code) => {
+    child.on('close', async (code) => {
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', onAbort);
+      await closeFile();
       resolve({
         exitCode: timedOut || options.signal?.aborted ? null : code,
         timedOut,
