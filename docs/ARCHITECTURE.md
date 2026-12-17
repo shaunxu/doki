@@ -18,6 +18,8 @@ graph TD
   CLIENT --> SCHEMA
   CORE[packages/core<br/>引擎] --> SCHEMA
   ADAPTERS[packages/adapters/*<br/>Claude Code / OpenCode] --> SCHEMA[packages/schema<br/>类型与校验，浏览器可用]
+  CLI --> REPORT[packages/report<br/>静态 HTML 报表]
+  REPORT --> SCHEMA
 ```
 
 - **CLI、TUI、MCP** 运行在 Node 中，直接调用 core。
@@ -27,8 +29,8 @@ graph TD
 
 ## 依赖规则
 
-1. 依赖只能向下：apps → server / client → core → schema；adapters → schema。下层不引用上层。
-2. **浏览器代码（web、client、schema）不能引用 core 或任何 Node API。**schema 和适配器的 tsconfig 设置了 `types: []`，引用 Node 类型会编译失败。
+1. 依赖只能向下：apps → server / client → core → schema；adapters → schema；report → schema。下层不引用上层。
+2. **浏览器代码（web、client、schema、report）不能引用 core 或任何 Node API。**schema、report 和适配器的 tsconfig 设置了 `types: []`，引用 Node 类型会编译失败。
 3. **core 不碰界面**：不打印输出、不读键盘输入，只返回数据、发出事件，由各界面决定怎么展示。
 4. **适配器是纯描述**：只负责把一次运行描述成要执行的命令（`buildInvocation`），以及从宿主输出中读出指标（`parseOutput`、`parseVersion`），实际执行和读文件由 core 完成。新增宿主就是新增一个适配器包。
 5. **不提前建空包**：表中标为“以后”的包，等真正开发时再建。
@@ -50,7 +52,7 @@ doki/
 │  │  ├─ claude-code/       @doki/adapter-claude-code                 （已建）
 │  │  └─ opencode/          @doki/adapter-opencode                    （已建）
 │  ├─ testkit/              @doki/testkit，测试工具，不对外发布       （已建）
-│  ├─ report/               静态 HTML 报表                            （以后）
+│  ├─ report/               @doki/report，静态 HTML 报表              （已建）
 │  ├─ server/               本地 HTTP + WebSocket 服务                （以后）
 │  └─ client/               web / desktop 使用的 API 客户端           （以后）
 ├─ docs/
@@ -81,7 +83,7 @@ doki/
 | `suite/` | 题目集：分层挑选、题面草稿与泄露检查、手工录入、草稿校验、版本管理 | 已建 |
 | `runner/` | 调度运行：每次 Run 一个只含父 commit 历史的独立仓库（Agent 无法从 git 中看到答案），执行适配器给出的命令，Agent 结束后才放入验收测试 | 已建（Docker 隔离计划中） |
 | `judge/` | 评判：第 1 层门槛与第 3 层指标（`judgeRun` 纯函数）；重新评判已记录的 Run | 已建 |
-| `analysis/` | 成绩单（通过率、全稳定题、平均费用和耗时、按任务类型拆分）、基线、达标判定；帕累托前沿计划中 | 已建 |
+| `analysis/` | 成绩单（通过率、全稳定题、平均费用和耗时、按任务类型拆分）、基线、达标判定、报表数据（`collectReport`） | 已建 |
 | `events/` | 进度事件（`RunEvent`），供各界面显示实时进度 | 已建 |
 
 ### 账本
@@ -105,6 +107,7 @@ doki/
 │  ├─ setup.log                   安装命令输出（如有）
 │  └─ worktree/                   仅在 --keep-worktrees 时保留
 ├─ candidates.json                mine --verify 通过验证的候选
+├─ report.html                    doki report 生成的报表
 └─ draft.json                     待确认的题目集草稿
 ```
 
@@ -114,7 +117,7 @@ doki/
 - **原子写入**：先写临时文件再 rename。题目集版本和 Run 用 `link` 创建，已存在时拒绝，不会被覆盖。
 - **引用约束**：保存 Run 时检查它引用的题目集版本和配置版本存在；保存 Verdict 时检查对应的 Run 存在。
 - **查询**：`listRuns` 扫描 `runs/*/run.json` 并在内存中过滤。没有 `run.json` 的目录是正在进行的 Run，会被跳过。本地评估的规模下扫描足够快；以后需要时再加可随时重建的索引缓存，文件仍是唯一的数据来源。
-- **哪些适合提交进仓库**：`suites/` 和 `configs/` 可以由用户选择提交，团队成员就能用同一份题目集评估、比较结果；`runs/`、`baselines/`、`candidates.json`、`draft.json` 是本地数据，应加入 `.gitignore`（由 `doki init` 写入）。Doki 自己的开发仓库忽略整个 `.doki/`。
+- **哪些适合提交进仓库**：`suites/` 和 `configs/` 可以由用户选择提交，团队成员就能用同一份题目集评估、比较结果；`runs/`、`baselines/`、`candidates.json`、`draft.json`、`report.html` 是本地数据，应加入 `.gitignore`（由 `doki init` 写入）。Doki 自己的开发仓库忽略整个 `.doki/`。
 - 建题过程中的中间文件也放在 `.doki/`：`candidates.json`（`mine --verify` 通过验证的候选）和 `draft.json`（待确认的题目集草稿，用户直接编辑题面）。
 
 ### 评判
@@ -152,6 +155,15 @@ doki/
 
   不达标时退出码为 1，可用于脚本；`--json` 输出完整报告。
 
+### 报表
+
+`doki report` 把 `collectReport` 汇总的数据（每个题目集版本上每个配置的成绩单，配置只取最新版本的 Run）交给 `@doki/report` 的 `renderReport`，写出 `.doki/report.html`（`--out` 可改，`--open` 用默认浏览器打开，`--json` 输出数据）。
+
+- **单文件、离线**：内联 CSS 和 SVG，不含脚本，不访问网络；支持浅色和深色模式。
+- **对比矩阵**：行为“全部”和各任务类型，列为配置，格子显示通过率、计分 Run 数、平均费用和耗时；基线配置带标记。
+- **散点图**：横轴平均每次 Run 的费用，纵轴通过率，用 `paretoFront` 标出帕累托前沿（没有其他配置同时更便宜且更好）。没有费用数据的配置不画点，在图下注明。
+- `@doki/report` 只依赖 schema（`ReportData`、`Scorecard` 等类型在 schema 中定义），不使用 Node API，以后的 Web 界面可以直接复用。
+
 ### 适配器
 
 | 方法 | 作用 |
@@ -164,7 +176,7 @@ doki/
 
 ### 项目配置
 
-`doki init` 在仓库根目录生成 `doki.config.ts` 或 `.mts`（已有任一配置文件时不覆盖），并把 `.doki/runs/`、`.doki/baselines/`、`.doki/candidates.json`、`.doki/draft.json` 加入 `.gitignore`（`.gitignore` 已忽略整个 `.doki/` 时不改动）。模板是不含 import 的普通对象，按仓库文件猜测测试和安装命令，并为本机已安装的每个宿主生成一个 Agent 配置。
+`doki init` 在仓库根目录生成 `doki.config.ts` 或 `.mts`（已有任一配置文件时不覆盖），并把 `.doki/runs/`、`.doki/baselines/`、`.doki/candidates.json`、`.doki/draft.json`、`.doki/report.html` 加入 `.gitignore`（`.gitignore` 已忽略整个 `.doki/` 时不改动）。模板是不含 import 的普通对象，按仓库文件猜测测试和安装命令，并为本机已安装的每个宿主生成一个 Agent 配置。
 
 ```ts
 export default {
@@ -198,6 +210,7 @@ export default {
 | `doki suite list` | 列出题目集的最新版本 |
 | `doki baseline set --suite <name[@vN]> --config <id>` | 把该配置当前的 Run 设为题目集的基线 |
 | `doki regress --suite <name> --config <id> [--json]` | 与基线比较，输出成绩单、退化题和判定结果；不达标时退出码为 1 |
+| `doki report [--suite <name[@vN]>] [--open]` | 生成静态 HTML 报表：对比矩阵与费用-通过率散点图 |
 | `doki judge [--suite <name[@vN]>] [--config <id>]` | 用当前规则重新评判已记录的 Run，覆盖原 Verdict |
 | `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 及其 Verdict 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义 |
 

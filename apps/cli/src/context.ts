@@ -4,6 +4,8 @@ export interface CliIO {
   out(line: string): void;
   err(line: string): void;
   cwd: string;
+  /** Opens a file in the default application (e.g. a report in the browser). */
+  open(path: string): void;
 }
 
 /** What every command needs; injected so tests can capture output and swap adapters. */

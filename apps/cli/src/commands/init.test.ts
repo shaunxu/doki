@@ -19,7 +19,7 @@ describe('doki init', () => {
     repo = await createTempRepo([{ message: 'init', files: { 'a.txt': 'a' } }]);
     const first = await doki(['init']);
     expect(first).toContain('Created doki.config.mts with agents: fake');
-    expect(first).toContain('Created .gitignore: .doki/runs/, .doki/baselines/, .doki/candidates.json, .doki/draft.json');
+    expect(first).toContain('Created .gitignore: .doki/runs/, .doki/baselines/, .doki/candidates.json, .doki/draft.json, .doki/report.html');
     expect(readFileSync(join(repo.path, 'doki.config.mts'), 'utf8')).toContain('{ id: "fake", adapter: "fake" },');
 
     const second = await doki(['init']);

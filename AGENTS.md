@@ -23,6 +23,7 @@ pnpm monorepo，Node 24，TypeScript，ESM。
 - `packages/schema`：共享类型和校验。**禁止使用 Node API**（tsconfig 设了 `types: []`），浏览器端也会用。
 - `packages/core`：唯一的引擎，入口是 `createDoki()`。所有界面都调用它。
 - `packages/adapters/*`：每个宿主一个适配器，只依赖 schema。
+- `packages/report`：静态 HTML 报表，只依赖 schema，不使用 Node API。
 - `packages/testkit`：测试工具，不对外发布。
 - `apps/cli`：`doki` 命令。
 

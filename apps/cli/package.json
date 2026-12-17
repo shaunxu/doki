@@ -26,6 +26,7 @@
   "dependencies": {
     "@doki/core": "workspace:*",
     "@doki/schema": "workspace:*",
+    "@doki/report": "workspace:*",
     "@doki/adapter-claude-code": "workspace:*",
     "@doki/adapter-opencode": "workspace:*",
     "commander": "^15.1.0"

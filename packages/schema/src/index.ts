@@ -11,3 +11,4 @@ export * from './run.ts';
 export * from './verdict.ts';
 export * from './project.ts';
 export * from './baseline.ts';
+export * from './scorecard.ts';
