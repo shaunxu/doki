@@ -26,6 +26,7 @@ export const MIGRATIONS: readonly string[] = [
     hash        TEXT NOT NULL,
     data        TEXT NOT NULL,
     created_at  TEXT NOT NULL,
+    saved_at    TEXT NOT NULL,
     PRIMARY KEY (id, hash)
   );
   CREATE TABLE runs (

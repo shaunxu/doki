@@ -108,6 +108,10 @@ describe('ledger', () => {
     expect(l.getConfig('cc')?.hash).toBe(h2);
     expect(l.getConfig('cc', h1)?.config).toEqual(config);
     expect(l.getConfig('nope')).toBeUndefined();
+
+    // Switching back to an earlier version makes it the latest again, keeping its original createdAt.
+    expect(l.saveConfig(config, '2026-12-19T09:00:00Z')).toBe(h1);
+    expect(l.getConfig('cc')).toEqual({ config, hash: h1, createdAt: '2026-12-17T09:00:00Z' });
   });
 
   it('writes and queries runs and verdicts', async () => {

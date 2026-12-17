@@ -39,8 +39,8 @@ export interface Ledger {
   getSuite(name: string, version?: number): Suite | undefined;
   /** Latest version of every suite, without tasks. */
   listSuites(): { name: string; version: number; createdAt: string; taskCount: number }[];
-  /** Stores a config under its content hash (idempotent) and returns the hash. */
-  saveConfig(config: AgentConfig, createdAt?: string): string;
+  /** Stores a config under its content hash and returns the hash. Saving an existing version again marks it as the latest. */
+  saveConfig(config: AgentConfig, savedAt?: string): string;
   /** A specific config version, or the most recently saved one for `id`. */
   getConfig(id: string, hash?: string): StoredConfig | undefined;
   saveRun(run: Run): void;
@@ -137,22 +137,20 @@ export function openLedger(repo: string): Ledger {
       return rows.map((r) => ({ name: r.name, version: r.version, createdAt: r.created_at, taskCount: r.task_count }));
     },
 
-    saveConfig(input, createdAt = new Date().toISOString()) {
+    saveConfig(input, savedAt = new Date().toISOString()) {
       const config = assertValid('config', validateAgentConfig(input));
       const hash = hashConfig(config);
-      db.prepare('INSERT OR IGNORE INTO configs (id, hash, data, created_at) VALUES (?, ?, ?, ?)').run(
-        config.id,
-        hash,
-        JSON.stringify(config),
-        createdAt,
-      );
+      db.prepare(
+        `INSERT INTO configs (id, hash, data, created_at, saved_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (id, hash) DO UPDATE SET saved_at = excluded.saved_at`,
+      ).run(config.id, hash, JSON.stringify(config), savedAt, savedAt);
       return hash;
     },
 
     getConfig(id, hash) {
       const row = (
         hash === undefined
-          ? db.prepare('SELECT hash, data, created_at FROM configs WHERE id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(id)
+          ? db.prepare('SELECT hash, data, created_at FROM configs WHERE id = ? ORDER BY saved_at DESC, rowid DESC LIMIT 1').get(id)
           : db.prepare('SELECT hash, data, created_at FROM configs WHERE id = ? AND hash = ?').get(id, hash)
       ) as { hash: string; data: string; created_at: string } | undefined;
       return row ? { config: parse<AgentConfig>(row), hash: row.hash, createdAt: row.created_at } : undefined;
