@@ -1,6 +1,6 @@
-import { rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AgentAdapter, AgentConfig, Run, RunEnvironment, RunStatus, Suite, Task } from '@doki/schema';
+import type { AgentAdapter, AgentConfig, AgentOutputSummary, Run, RunEnvironment, RunStatus, Suite, Task } from '@doki/schema';
 import { detectAgent } from '../agents/detect.ts';
 import { fanOut, type EventSink, type RunEvent } from '../events/events.ts';
 import { git } from '../git/git.ts';
@@ -37,6 +37,27 @@ export interface RunSuiteOptions {
 
 const MINUTE = 60_000;
 
+/** Metrics the adapter read from the agent's output; empty when it cannot parse it. */
+async function readReport(adapter: AgentAdapter, traceFile: string): Promise<AgentOutputSummary> {
+  if (!adapter.parseOutput) return {};
+  try {
+    return adapter.parseOutput(await readFile(traceFile, 'utf8')) ?? {};
+  } catch {
+    // Metrics are best effort: an unparseable trace must not lose the run.
+    return {};
+  }
+}
+
+function metricsOf(summary: AgentOutputSummary): Partial<Run> {
+  return {
+    ...(summary.tokens ? { tokens: summary.tokens } : {}),
+    ...(summary.costUsd !== undefined ? { costUsd: summary.costUsd } : {}),
+    ...(summary.turns !== undefined ? { turns: summary.turns } : {}),
+    ...(summary.toolCalls !== undefined ? { toolCalls: summary.toolCalls } : {}),
+    ...(summary.error !== undefined ? { error: summary.error } : {}),
+  };
+}
+
 /** Versions recorded with every run. */
 export async function runEnvironment(adapter: AgentAdapter): Promise<RunEnvironment> {
   const detection = await detectAgent(adapter);
@@ -65,6 +86,9 @@ export async function runSuite(ledger: Ledger, options: RunSuiteOptions): Promis
     : [...options.suite.tasks];
   const missing = options.taskIds?.filter((id) => !tasks.some((t) => t.id === id)) ?? [];
   if (missing.length > 0) throw new Error(`unknown task id(s) in ${options.suite.name}@v${options.suite.version}: ${missing.join(', ')}`);
+
+  // Fail fast on a config the host cannot run (e.g. an unknown param) instead of erroring every run.
+  options.adapter.buildInvocation({ prompt: '', cwd: ledger.repo, config: options.config });
 
   const emit = fanOut(options.onEvent);
   const configHash = ledger.saveConfig(options.config);
@@ -169,6 +193,9 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
       if (ctx.signal?.aborted) throw error;
       return finish('error', { error: `cannot start ${invocation.command}: ${(error as Error).message}` });
     }
+    const reported = await readReport(ctx.adapter, artifact(RUN_ARTIFACTS.trace));
+    // A host can exit 0 yet report failure (e.g. it hit its turn limit).
+    if (reported.error !== undefined && status === 'completed') status = 'failed';
 
     // The agent's changes, before the acceptance tests are added.
     await git(worktree.path, ['add', '-A']);
@@ -188,6 +215,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
 
     return finish(status, {
       ...(exitCode !== undefined ? { exitCode } : {}),
+      ...metricsOf(reported),
       acceptance: { exitCode: tests.exitCode, timedOut: tests.timedOut, durationMs: tests.durationMs },
       artifacts: { ...base.artifacts, testLog: RUN_ARTIFACTS.testLog },
     });

@@ -16,7 +16,9 @@ export async function detectAgent(adapter: AgentAdapter, timeoutMs = 10_000): Pr
   const base = { id: adapter.id, displayName: adapter.displayName };
   try {
     const { stdout } = await execFileAsync(adapter.binary, ['--version'], { timeout: timeoutMs });
-    return { ...base, installed: true, version: stdout.trim().split('\n')[0] };
+    const raw = stdout.trim().split('\n')[0] ?? '';
+    const version = adapter.parseVersion?.(raw) ?? raw;
+    return { ...base, installed: true, ...(version ? { version } : {}) };
   } catch {
     return { ...base, installed: false };
   }

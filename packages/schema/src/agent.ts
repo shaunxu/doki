@@ -11,6 +11,7 @@ import {
   string,
   validator,
 } from './validate.ts';
+import type { TokenUsage } from './run.ts';
 
 export const CONFIG_FILE_KINDS = ['rules', 'skill'] as const;
 export type ConfigFileKind = (typeof CONFIG_FILE_KINDS)[number];
@@ -77,6 +78,17 @@ export interface AgentInvocation {
   cwd: string;
 }
 
+/** What a host reported about one run, read from its raw output. Every field is optional. */
+export interface AgentOutputSummary {
+  tokens?: TokenUsage;
+  costUsd?: number;
+  /** Model round trips, as the host counts them. */
+  turns?: number;
+  toolCalls?: number;
+  /** The host reported a failure (turn limit, API error, ...), even if it exited with 0. */
+  error?: string;
+}
+
 /**
  * Describes how to drive one agent host in headless mode.
  * Adapters are pure: they never spawn processes themselves.
@@ -86,5 +98,10 @@ export interface AgentAdapter {
   readonly displayName: string;
   /** Executable name, also used for `<binary> --version` detection. */
   readonly binary: string;
+  /** The command to run. May throw for a config the host cannot honour, e.g. an unknown param. */
   buildInvocation(input: AgentRunInput): AgentInvocation;
+  /** Reads metrics from the complete output of a run. Returns undefined when nothing can be read. */
+  parseOutput?(output: string): AgentOutputSummary | undefined;
+  /** Extracts a clean version from `<binary> --version` output, e.g. "2.1.3" from "2.1.3 (Claude Code)". */
+  parseVersion?(output: string): string | undefined;
 }
