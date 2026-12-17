@@ -79,7 +79,7 @@ doki/
 | `mine/` | 从 git 历史筛选候选题：文件分类、筛选规则、任务类型和难度的初步判断 | 已建 |
 | `verify/` | fail-to-pass 验证：在临时 worktree 中先确认原 commit 稳定通过，再确认父 commit + 新测试失败 | 已建 |
 | `suite/` | 题目集：分层挑选、题面草稿与泄露检查、手工录入、草稿校验、版本管理 | 已建 |
-| `runner/` | 调度运行：每次 Run 一个 worktree，执行适配器给出的命令，Agent 结束后才放入验收测试 | 已建（Docker 隔离计划中） |
+| `runner/` | 调度运行：每次 Run 一个只含父 commit 历史的独立仓库（Agent 无法从 git 中看到答案），执行适配器给出的命令，Agent 结束后才放入验收测试 | 已建（Docker 隔离计划中） |
 | `judge/` | 四层评判标尺 | 计划中 |
 | `analysis/` | 汇总、基线对比、达标判定、帕累托前沿 | 计划中 |
 | `events/` | 进度事件（`RunEvent`），供各界面显示实时进度 | 已建 |

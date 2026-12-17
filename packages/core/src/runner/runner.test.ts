@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -82,7 +82,7 @@ describe('runSuite', () => {
     expect(await readFile(join(dir, 'diff.patch'), 'utf8')).toContain('+module.exports = (a, b) => a + b;');
     expect(await readFile(join(dir, 'agent-output.log'), 'utf8')).toContain('fixed: Adding two numbers');
     expect(existsSync(join(dir, 'test.log'))).toBe(true);
-    expect(await r.git('worktree', 'list')).not.toContain('doki-wt-');
+    expect((await r.git('worktree', 'list')).split('\n')).toHaveLength(1);
 
     expect(events.map((e) => e.type)).toEqual([
       'suite-start',
@@ -98,6 +98,23 @@ describe('runSuite', () => {
     expect(run).toMatchObject({ status: 'completed', acceptance: { exitCode: 1 } });
     expect(await readFile(join(l.runDir(run!.id), 'diff.patch'), 'utf8')).toContain('test/add.test.cjs');
     expect(await readFile(join(l.runDir(run!.id), 'test.log'), 'utf8')).toContain('wrong sum');
+  });
+
+  it('gives the agent no way to see the reference solution in git', async () => {
+    const { suite, ledger: l } = await setup();
+    const reference = suite.tasks[0]!.referenceCommit;
+    const probe = scripted(`
+      const { execFileSync } = require('node:child_process');
+      const run = (...args) => { try { return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return 'ERR'; } };
+      console.log('LOG:' + run('log', '--all', '--format=%s').trim().split('\\n').join('|'));
+      console.log('REF:' + run('cat-file', '-t', '${reference}').trim());
+      console.log('TAGS:' + run('tag').trim());
+    `);
+    const [run] = await runSuite(l, { suite, config, adapter: probe, repeat: 1 });
+    const output = await readFile(join(l.runDir(run!.id), 'agent-output.log'), 'utf8');
+    expect(output).toContain('LOG:feat: add\n');
+    expect(output).toContain('REF:ERR');
+    expect(output).toContain('TAGS:\n');
   });
 
   it('records failing, hanging and missing agents without stopping', async () => {
@@ -147,5 +164,6 @@ describe('runSuite', () => {
     setTimeout(() => controller.abort(new Error('interrupted')), 300);
     await expect(runSuite(l, { suite, config, adapter: hanging, repeat: 3, signal: controller.signal })).rejects.toThrow('interrupted');
     expect(l.listRuns()).toHaveLength(0);
+    expect(readdirSync(join(repo!.path, '.doki', 'runs'))).toEqual([]);
   });
 });

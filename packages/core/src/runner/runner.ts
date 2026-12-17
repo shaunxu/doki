@@ -1,10 +1,11 @@
-import { writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AgentAdapter, AgentConfig, Run, RunEnvironment, RunStatus, Suite, Task } from '@doki/schema';
 import { detectAgent } from '../agents/detect.ts';
 import { fanOut, type EventSink, type RunEvent } from '../events/events.ts';
 import { git } from '../git/git.ts';
-import { createWorktree, existingPaths } from '../git/worktree.ts';
+import { copyFilesFromCommit, createIsolatedCheckout } from '../git/isolated.ts';
+import { existingPaths } from '../git/worktree.ts';
 import type { Ledger } from '../ledger/ledger.ts';
 import { RUN_ARTIFACTS, newRunId } from '../ledger/paths.ts';
 import { runCommand, runShell } from '../util/process.ts';
@@ -26,7 +27,7 @@ export interface RunSuiteOptions {
   testTimeoutMs?: number;
   /** Setup command time limit. Default 15 minutes. */
   setupTimeoutMs?: number;
-  /** Keep each run's worktree in `.doki/runs/<id>/worktree` for inspection instead of deleting it. */
+  /** Keep each run's working copy in `.doki/runs/<id>/worktree` for inspection instead of deleting it. */
   keepWorktrees?: boolean;
   signal?: AbortSignal;
   onEvent?: EventSink<RunEvent>;
@@ -49,8 +50,9 @@ export async function runEnvironment(adapter: AgentAdapter): Promise<RunEnvironm
 
 /**
  * Runs every task of a suite with one config, `repeat` times each, sequentially.
- * Each run gets a fresh worktree at the task's base commit; the acceptance tests are
- * dropped in only after the agent has finished. A failing run never stops the others.
+ * Each run gets a fresh, isolated repository at the task's base commit (no later history,
+ * so the agent cannot look up the answer); the acceptance tests are dropped in only after
+ * the agent has finished. A failing run never stops the others; an aborted run is discarded.
  */
 export async function runSuite(ledger: Ledger, options: RunSuiteOptions): Promise<Run[]> {
   const repeat = options.repeat ?? 3;
@@ -128,8 +130,8 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
   ctx.emit({ type: 'run-phase', runId, phase: 'checkout' });
   let worktree;
   try {
-    // Kept worktrees live next to the run's artifacts so the whole scene stays together.
-    worktree = await createWorktree(ledger.repo, task.baseCommit, ctx.keepWorktrees ? artifact('worktree') : undefined);
+    // Kept working copies live next to the run's artifacts so the whole scene stays together.
+    worktree = await createIsolatedCheckout(ledger.repo, task.baseCommit, ctx.keepWorktrees ? artifact('worktree') : undefined);
   } catch (error) {
     return finish('error', { error: `cannot check out ${task.baseCommit}: ${(error as Error).message}` });
   }
@@ -175,7 +177,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
 
     ctx.emit({ type: 'run-phase', runId, phase: 'tests' });
     const testFiles = await existingPaths(ledger.repo, task.referenceCommit, task.testFiles);
-    if (testFiles.length > 0) await git(worktree.path, ['checkout', task.referenceCommit, '--', ...testFiles]);
+    await copyFilesFromCommit(ledger.repo, task.referenceCommit, testFiles, worktree.path);
     const tests = await runShell(task.testCommand, {
       cwd: worktree.path,
       timeoutMs: ctx.testTimeoutMs ?? 10 * MINUTE,
@@ -190,7 +192,11 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
       artifacts: { ...base.artifacts, testLog: RUN_ARTIFACTS.testLog },
     });
   } catch (error) {
-    if (ctx.signal?.aborted) throw error;
+    if (ctx.signal?.aborted) {
+      // Aborted runs are not recorded, so their artifacts go too.
+      await rm(dir, { recursive: true, force: true });
+      throw error;
+    }
     return finish('error', { error: (error as Error).message });
   } finally {
     if (!ctx.keepWorktrees) await worktree.remove();
