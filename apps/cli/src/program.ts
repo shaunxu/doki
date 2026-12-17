@@ -2,14 +2,12 @@ import { Command } from 'commander';
 import { CORE_VERSION, createDoki } from '@doki/core';
 import type { AgentAdapter } from '@doki/schema';
 import { builtinAdapters } from './adapters.ts';
+import { registerMine } from './commands/mine.ts';
+import type { CliIO } from './context.ts';
+
+export type { CliIO } from './context.ts';
 
 export const CLI_VERSION = '0.0.0';
-
-export interface CliIO {
-  out(line: string): void;
-  err(line: string): void;
-  cwd: string;
-}
 
 export interface CliDeps {
   io?: Partial<CliIO>;
@@ -29,6 +27,7 @@ export function createProgram(deps: CliDeps = {}): Command {
     .name('doki')
     .description('Put your coding agent to the test, on your own code.')
     .version(CLI_VERSION, '-v, --version')
+    .exitOverride()
     .configureOutput({
       writeOut: (s) => io.out(s.trimEnd()),
       writeErr: (s) => io.err(s.trimEnd()),
@@ -56,6 +55,8 @@ export function createProgram(deps: CliDeps = {}): Command {
         io.out(`agent  ${agent.displayName.padEnd(12)} ${status}`);
       }
     });
+
+  registerMine(program, { io, adapters });
 
   return program;
 }

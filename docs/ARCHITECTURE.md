@@ -76,7 +76,7 @@ doki/
 | `util/` | 通用工具：规范化 JSON、SHA-256、配置内容哈希 | 已建 |
 | `ledger/` | SQLite（`node:sqlite`）存储与迁移；`.doki/runs/<id>/` 产出目录 | 已建 |
 | `config/` | 加载 `doki.config.ts` | 计划中 |
-| `mine/` | 从 git 历史筛选候选题 | 计划中 |
+| `mine/` | 从 git 历史筛选候选题：文件分类、筛选规则、任务类型和难度的初步判断 | 已建 |
 | `verify/` | fail-to-pass 验证 | 计划中 |
 | `suite/` | 题目集的分层挑选、题面草稿、版本 | 计划中 |
 | `runner/` | 调度运行、worktree / Docker 隔离、执行适配器给出的命令 | 计划中 |

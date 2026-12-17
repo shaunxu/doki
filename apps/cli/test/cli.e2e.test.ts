@@ -19,6 +19,10 @@ describe('doki CLI (e2e)', () => {
     expect(stdout.trim()).toBe('0.0.0');
   });
 
+  it('exits non-zero on a usage error', async () => {
+    await expect(doki(['mine', '--max-lines', 'abc'])).rejects.toMatchObject({ code: 1 });
+  });
+
   it('runs doctor against a real repository', async () => {
     repo = await createTempRepo([{ message: 'init', files: { 'a.txt': 'a' } }]);
     const { stdout } = await doki(['doctor', '--json'], repo.path);

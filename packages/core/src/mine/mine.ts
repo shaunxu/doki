@@ -1,0 +1,178 @@
+import type { Difficulty, TaskType } from '@doki/schema';
+import { git } from '../git/git.ts';
+import {
+  classifyFile,
+  guessDifficulty,
+  guessTaskType,
+  hasUsableDescription,
+  isDependencySubject,
+  isFormattingSubject,
+  type FileKind,
+} from './classify.ts';
+
+export interface MineThresholds {
+  /** Changed lines (added + removed) across source and test files. */
+  minLines: number;
+  maxLines: number;
+  /** Changed source and test files. */
+  minFiles: number;
+  maxFiles: number;
+}
+
+export const DEFAULT_THRESHOLDS: MineThresholds = { minLines: 10, maxLines: 300, minFiles: 1, maxFiles: 8 };
+
+export interface MineOptions {
+  /** Lower bound: `6m`, `2w`, `30d`, `1y`, or anything `git log --since` accepts. Omitted scans all history. */
+  since?: string;
+  until?: string;
+  /** Revision to walk from. Defaults to HEAD. */
+  rev?: string;
+  thresholds?: Partial<MineThresholds>;
+}
+
+export const EXCLUSION_REASONS = [
+  'root-commit',
+  'formatting',
+  'dependency-update',
+  'docs-only',
+  'generated-only',
+  'no-tests',
+  'no-source',
+  'too-small',
+  'too-large',
+  'too-few-files',
+  'too-many-files',
+  'no-description',
+] as const;
+export type ExclusionReason = (typeof EXCLUSION_REASONS)[number];
+
+export interface ChangedFile {
+  path: string;
+  kind: FileKind;
+  added: number;
+  removed: number;
+}
+
+export interface Candidate {
+  commit: string;
+  parent: string | undefined;
+  date: string;
+  subject: string;
+  body: string;
+  files: ChangedFile[];
+  /** Added + removed lines in source and test files. */
+  lines: number;
+  /** Number of source and test files changed. */
+  fileCount: number;
+  type: TaskType;
+  difficulty: Difficulty;
+  /** Empty when the commit is kept. */
+  excluded: { reason: ExclusionReason; detail: string }[];
+}
+
+export interface MineResult {
+  scanned: number;
+  candidates: Candidate[];
+}
+
+const RELATIVE = /^(\d+)\s*([dwmy])$/;
+const UNITS: Record<string, string> = { d: 'days', w: 'weeks', m: 'months', y: 'years' };
+
+/** Turns `6m` into `6 months ago`; passes other git date expressions through. */
+export function toGitDate(input: string): string {
+  const match = RELATIVE.exec(input.trim());
+  return match ? `${match[1]} ${UNITS[match[2]!]} ago` : input;
+}
+
+const RECORD = '\x1e';
+const FIELD = '\x1f';
+
+function parseNumstat(text: string): ChangedFile[] {
+  const files: ChangedFile[] = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    const [added, removed, ...rest] = line.split('\t');
+    const path = rest.join('\t');
+    if (!path) continue;
+    const binary = added === '-' || removed === '-';
+    files.push({
+      path,
+      kind: binary ? 'binary' : classifyFile(path),
+      added: binary ? 0 : Number(added),
+      removed: binary ? 0 : Number(removed),
+    });
+  }
+  return files;
+}
+
+/** Applies the selection rules to one commit. Exported for unit tests. */
+export function evaluate(
+  commit: Omit<Candidate, 'lines' | 'fileCount' | 'type' | 'difficulty' | 'excluded'>,
+  thresholds: MineThresholds,
+): Candidate {
+  const graded = commit.files.filter((f) => f.kind === 'source' || f.kind === 'test');
+  const lines = graded.reduce((sum, f) => sum + f.added + f.removed, 0);
+  const fileCount = graded.length;
+  const has = (kind: FileKind) => commit.files.some((f) => f.kind === kind);
+  const excluded: Candidate['excluded'] = [];
+  const exclude = (reason: ExclusionReason, detail: string) => excluded.push({ reason, detail });
+
+  if (!commit.parent) exclude('root-commit', 'the first commit has no parent to start from');
+  if (isFormattingSubject(commit.subject)) exclude('formatting', 'message describes a formatting or lint-only change');
+  if (has('dependency') || isDependencySubject(commit.subject)) exclude('dependency-update', 'changes dependencies or lockfiles');
+  if (commit.files.length > 0 && commit.files.every((f) => f.kind === 'docs')) exclude('docs-only', 'only documentation changed');
+  if (!has('source') && has('generated')) exclude('generated-only', 'only generated files changed besides tests');
+  if (!has('test')) exclude('no-tests', 'no test files changed, so nothing can grade the run');
+  if (has('test') && !has('source')) exclude('no-source', 'only tests changed; the old code would pass them');
+  if (lines < thresholds.minLines) exclude('too-small', `${lines} lines < ${thresholds.minLines}`);
+  if (lines > thresholds.maxLines) exclude('too-large', `${lines} lines > ${thresholds.maxLines}`);
+  if (fileCount < thresholds.minFiles) exclude('too-few-files', `${fileCount} files < ${thresholds.minFiles}`);
+  if (fileCount > thresholds.maxFiles) exclude('too-many-files', `${fileCount} files > ${thresholds.maxFiles}`);
+  if (!hasUsableDescription(commit.subject, commit.body)) exclude('no-description', 'commit message is too short to draft a prompt from');
+
+  return {
+    ...commit,
+    lines,
+    fileCount,
+    type: guessTaskType(commit.subject),
+    difficulty: guessDifficulty(lines, fileCount),
+    excluded,
+  };
+}
+
+/** Scans non-merge commits and reports which could become tasks, and why the others cannot. Reads git only. */
+export async function mine(repo: string, options: MineOptions = {}): Promise<MineResult> {
+  const thresholds = { ...DEFAULT_THRESHOLDS, ...options.thresholds };
+  const args = [
+    'log',
+    '--no-merges',
+    '--no-renames',
+    '--numstat',
+    `--format=${RECORD}%H${FIELD}%P${FIELD}%aI${FIELD}%s${FIELD}%b${FIELD}`,
+  ];
+  if (options.since) args.push(`--since=${toGitDate(options.since)}`);
+  if (options.until) args.push(`--until=${toGitDate(options.until)}`);
+  args.push(options.rev ?? 'HEAD', '--');
+
+  const output = await git(repo, args);
+  const candidates: Candidate[] = [];
+  for (const record of output.split(RECORD)) {
+    if (!record.trim()) continue;
+    const [commit, parents, date, subject, body, numstat] = record.split(FIELD);
+    if (!commit) continue;
+    candidates.push(
+      evaluate(
+        {
+          commit,
+          parent: parents?.split(' ').filter(Boolean)[0],
+          date: date ?? '',
+          subject: subject ?? '',
+          body: (body ?? '').trim(),
+          files: parseNumstat(numstat ?? ''),
+        },
+        thresholds,
+      ),
+    );
+  }
+  return { scanned: candidates.length, candidates };
+}
