@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { validateRun, type Run } from './index.ts';
+
+const run: Run = {
+  id: '2026-12-17-a1b2',
+  taskId: 'fix-login-space',
+  suite: { name: 'bugfix', version: 1 },
+  configId: 'cc-sonnet',
+  configHash: 'b'.repeat(64),
+  attempt: 1,
+  status: 'completed',
+  exitCode: 0,
+  startedAt: '2026-12-17T09:00:00.000Z',
+  durationMs: 160_000,
+  tokens: { input: 120_000, output: 8_000, cacheRead: 90_000 },
+  costUsd: 0.21,
+  turns: 14,
+  toolCalls: 22,
+  artifacts: { diff: 'diff.patch', trace: 'trace.jsonl', testLog: 'test.log' },
+  env: { doki: '0.1.0', hostVersion: '2.3.0', node: '24.4.0', platform: 'linux-x64' },
+};
+
+describe('run', () => {
+  it('accepts a full run', () => {
+    expect(validateRun(run)).toEqual({ ok: true, value: run });
+  });
+
+  it('accepts a run without host-reported usage', () => {
+    const { tokens: _t, costUsd: _c, turns: _u, toolCalls: _x, exitCode: _e, ...bare } = run;
+    expect(validateRun({ ...bare, status: 'timeout' }).ok).toBe(true);
+  });
+
+  it('rejects bad attempts, statuses, costs and token counts', () => {
+    const result = validateRun({
+      ...run,
+      attempt: 0,
+      status: 'passed',
+      costUsd: -1,
+      tokens: { input: 1.5, output: 0 },
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues.map((i) => i.path)).toEqual(['attempt', 'status', 'tokens.input', 'costUsd']);
+    }
+  });
+
+  it('requires a diff artifact and environment versions', () => {
+    const result = validateRun({ ...run, artifacts: {}, env: { doki: '0.1.0' } });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.map((i) => i.path)).toEqual(['artifacts.diff', 'env.node', 'env.platform']);
+  });
+});

@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { validateVerdict, type Verdict } from './index.ts';
+
+const passed: Verdict = {
+  runId: '2026-12-17-a1b2',
+  passed: true,
+  failures: [],
+  warnings: [{ code: 'diff-too-large', message: '3.2x the reference diff' }],
+  metrics: { durationMs: 160_000, costUsd: 0.21, totalTokens: 128_000, turns: 14, toolCalls: 22 },
+};
+
+describe('verdict', () => {
+  it('accepts passing and failing verdicts', () => {
+    expect(validateVerdict(passed).ok).toBe(true);
+    expect(validateVerdict({ ...passed, passed: false, failures: ['tests-failed', 'cheating'] }).ok).toBe(true);
+  });
+
+  it('rejects unknown failure reasons', () => {
+    const result = validateVerdict({ ...passed, passed: false, failures: ['flaky'] });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues[0]?.path).toBe('failures[0]');
+  });
+
+  it('keeps passed and failures consistent', () => {
+    expect(validateVerdict({ ...passed, failures: ['timeout'] })).toEqual({
+      ok: false,
+      issues: [{ path: 'failures', message: 'must be empty when passed is true' }],
+    });
+    expect(validateVerdict({ ...passed, passed: false })).toEqual({
+      ok: false,
+      issues: [{ path: 'failures', message: 'must name at least one reason when passed is false' }],
+    });
+  });
+
+  it('requires duration and rejects negative metrics', () => {
+    const result = validateVerdict({ ...passed, metrics: { costUsd: -0.1 } });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.map((i) => i.path)).toEqual(['metrics.durationMs', 'metrics.costUsd']);
+  });
+});

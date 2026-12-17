@@ -3,5 +3,9 @@
 
 export const SCHEMA_VERSION = 1;
 
+export type { ValidationIssue, ValidationResult } from './validate.ts';
 export * from './task.ts';
-export type * from './agent.ts';
+export * from './suite.ts';
+export * from './agent.ts';
+export * from './run.ts';
+export * from './verdict.ts';

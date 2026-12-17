@@ -1,10 +1,68 @@
-/** A named agent configuration under evaluation: host × model × parameters. */
+import {
+  anyOf,
+  array,
+  boolean,
+  number,
+  object,
+  oneOf,
+  optional,
+  record,
+  sha256,
+  string,
+  validator,
+} from './validate.ts';
+
+export const CONFIG_FILE_KINDS = ['rules', 'skill'] as const;
+export type ConfigFileKind = (typeof CONFIG_FILE_KINDS)[number];
+
+/** A rules file or skill that shapes the agent's behaviour, pinned by content hash. */
+export interface ConfigFile {
+  kind: ConfigFileKind;
+  /** Path relative to the repository root, e.g. "CLAUDE.md". */
+  path: string;
+  /** SHA-256 of the file content, lowercase hex. Computed by core. */
+  sha256: string;
+}
+
+export type ConfigParamValue = string | number | boolean;
+
+/** A named agent configuration under evaluation: host × model × rules/skills × parameters. */
 export interface AgentConfig {
   id: string;
   /** Adapter id, e.g. "claude-code". */
   adapter: string;
   model?: string;
+  /** Host-specific knobs, e.g. `{ effort: "high" }`. Adapters decide how to apply them. */
+  params?: Record<string, ConfigParamValue>;
+  files?: ConfigFile[];
 }
+
+export const CONFIG_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+export const validateAgentConfig = validator<AgentConfig>(
+  object<AgentConfig>({
+    id: string({ pattern: CONFIG_ID_PATTERN, describe: 'letters, digits, ".", "_" and "-"' }),
+    adapter: string({ nonEmpty: true }),
+    model: optional(string({ nonEmpty: true })),
+    params: optional(record(anyOf(string(), number(), boolean()))),
+    files: optional(
+      array(
+        object<ConfigFile>({
+          kind: oneOf(CONFIG_FILE_KINDS),
+          path: string({ nonEmpty: true }),
+          sha256: sha256(),
+        }),
+      ),
+    ),
+  }),
+  (config, issues) => {
+    const seen = new Set<string>();
+    config.files?.forEach((file, i) => {
+      if (seen.has(file.path)) issues.push({ path: `files[${i}].path`, message: `duplicate file "${file.path}"` });
+      seen.add(file.path);
+    });
+  },
+);
 
 export interface AgentRunInput {
   prompt: string;
