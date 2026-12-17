@@ -6,8 +6,10 @@
 2. 从最新的 `main` 创建分支，分支名符合下面的规范。
 3. 提交改动，提交信息符合 Conventional Commits。
 4. 本地运行 `pnpm check`（类型检查 + 测试 + 构建）。
-5. 推送分支，创建 PR：PR 标题同样符合提交规范，描述中写 `Closes #<编号>`。
-6. CI 全部通过后 squash 合并到 `main`，Issue 自动关闭。
+5. 推送分支，创建 PR：PR 标题同样符合提交规范，描述中写 `Refs #<编号>`（不用 `Closes`）。
+6. 在 PR 中发布 Review 评论（格式见 `AGENTS.md`）。
+7. CI 全部通过且最新的 Review 结论为“通过”后，squash 合并到 `main`。
+8. 在 Issue 中写总结，然后手动关闭 Issue。
 
 ## Issue
 

@@ -6,7 +6,8 @@
 
 ## 关联 Issue
 
-Closes #
+<!-- 用 Refs，不用 Closes：合并后在 Issue 中写总结再手动关闭 -->
+Refs #
 
 ## 检查
 
