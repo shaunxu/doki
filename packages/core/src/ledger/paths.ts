@@ -1,0 +1,26 @@
+import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
+
+/** Everything doki keeps lives here, inside the repository under evaluation. */
+export const DOKI_DIR = '.doki';
+export const DB_FILE = 'doki.db';
+export const RUNS_DIR = 'runs';
+
+/** Standard artifact names inside a run directory. */
+export const RUN_ARTIFACTS = { diff: 'diff.patch', trace: 'trace.jsonl', testLog: 'test.log' } as const;
+
+export function dokiDir(repo: string): string {
+  return join(repo, DOKI_DIR);
+}
+
+const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+export function runDir(repo: string, runId: string): string {
+  if (!RUN_ID_PATTERN.test(runId) || runId.includes('..')) throw new Error(`invalid run id "${runId}"`);
+  return join(repo, DOKI_DIR, RUNS_DIR, runId);
+}
+
+/** A sortable, collision-resistant run id such as `2026-12-16-a1b2c3`. */
+export function newRunId(now: Date = new Date()): string {
+  return `${now.toISOString().slice(0, 10)}-${randomBytes(3).toString('hex')}`;
+}

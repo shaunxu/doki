@@ -68,21 +68,28 @@ doki/
 
 ### core 内部模块
 
-已建：`git/`（git 操作）、`agents/`（宿主检测）、`doki.ts`（门面 `createDoki`）。
+| 模块 | 职责 | 状态 |
+|---|---|---|
+| `doki.ts` | 门面 `createDoki` | 已建 |
+| `git/` | git 操作 | 已建 |
+| `agents/` | 宿主检测 | 已建 |
+| `util/` | 通用工具：规范化 JSON、SHA-256、配置内容哈希 | 已建 |
+| `ledger/` | SQLite（`node:sqlite`）存储与迁移；`.doki/runs/<id>/` 产出目录 | 已建 |
+| `config/` | 加载 `doki.config.ts` | 计划中 |
+| `mine/` | 从 git 历史筛选候选题 | 计划中 |
+| `verify/` | fail-to-pass 验证 | 计划中 |
+| `suite/` | 题目集的分层挑选、题面草稿、版本 | 计划中 |
+| `runner/` | 调度运行、worktree / Docker 隔离、执行适配器给出的命令 | 计划中 |
+| `judge/` | 四层评判标尺 | 计划中 |
+| `analysis/` | 汇总、基线对比、达标判定、帕累托前沿 | 计划中 |
+| `events/` | 进度事件，供各界面显示实时进度 | 计划中 |
 
-计划中：
+### 账本
 
-| 模块 | 职责 |
-|---|---|
-| `config/` | 加载 `doki.config.ts` |
-| `mine/` | 从 git 历史筛选候选题 |
-| `verify/` | fail-to-pass 验证 |
-| `suite/` | 题目集的创建、版本、读写 |
-| `runner/` | 调度运行、worktree / Docker 隔离、执行适配器给出的命令 |
-| `judge/` | 四层评判标尺 |
-| `ledger/` | SQLite（`node:sqlite`）存储与迁移 |
-| `analysis/` | 汇总、基线对比、达标判定、帕累托前沿 |
-| `events/` | 进度事件，供各界面显示实时进度 |
+- 位置：被评估仓库下的 `.doki/doki.db`，原始产出放在 `.doki/runs/<run-id>/`（`diff.patch`、`trace.jsonl`、`test.log`）。
+- 迁移：`ledger/migrations.ts` 中的 `MIGRATIONS` 数组只能追加、不能修改已发布的条目；版本号记录在 `schema_version` 表。数据库版本比当前 doki 新时拒绝打开。
+- 表：`suites` + `suite_tasks`（题目集版本不可变）、`configs`（按 id + 内容哈希存储，配置修改后旧版本仍保留）、`runs`、`verdicts`。常用查询字段单独成列，完整对象以 JSON 存在 `data` 列。
+- 写入前用 `@doki/schema` 的校验函数校验；外键保证 Run 引用的题目集版本和配置哈希真实存在。
 
 ## 技术选型
 
