@@ -10,6 +10,7 @@ export { git, headCommit, isGitRepo } from './git/git.ts';
 export * from './ledger/index.ts';
 export * from './mine/index.ts';
 export * from './verify/index.ts';
+export * from './suite/index.ts';
 export { createWorktree, withWorktree } from './git/worktree.ts';
 export type { Worktree } from './git/worktree.ts';
 export { fillTestCommand, runShell, shellQuote } from './util/process.ts';

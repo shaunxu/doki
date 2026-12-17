@@ -1,0 +1,200 @@
+import {
+  validateTask,
+  type Difficulty,
+  type Suite,
+  type Task,
+  type TaskType,
+  type ValidationIssue,
+} from '@doki/schema';
+import type { Candidate, ChangedFile } from '../mine/mine.ts';
+import type { VerifyResult } from '../verify/verify.ts';
+import { checkPrompt, draftPrompt, type PromptWarning } from './prompt.ts';
+import { stratify, type StratifyOptions } from './stratify.ts';
+
+/** A mined candidate that passed the fail-to-pass check. */
+export interface VerifiedCandidate extends Candidate {
+  verification: VerifyResult;
+}
+
+export interface CandidateStore {
+  version: 1;
+  createdAt: string;
+  candidates: VerifiedCandidate[];
+}
+
+/** Where the task came from, kept next to it in the draft so review can check for leaks. */
+export interface DraftOrigin {
+  subject: string;
+  date: string;
+  /** The generated prompt, to tell whether the user has rewritten it. */
+  draftPrompt: string;
+  /** Files the reference commit changed. */
+  changedFiles: string[];
+  manual?: boolean;
+}
+
+export interface DraftEntry {
+  task: Task;
+  origin: DraftOrigin;
+}
+
+export interface Draft {
+  version: 1;
+  createdAt: string;
+  entries: DraftEntry[];
+}
+
+/** The code area of a change: the directory of its most-changed source file. */
+export function moduleOf(files: readonly ChangedFile[]): string | undefined {
+  const sources = files.filter((f) => f.kind === 'source');
+  if (sources.length === 0) return undefined;
+  const top = sources.reduce((a, b) => (b.added + b.removed > a.added + a.removed ? b : a));
+  const slash = top.path.lastIndexOf('/');
+  return slash > 0 ? top.path.slice(0, slash) : undefined;
+}
+
+/** A readable, unique task id such as `trim-usernames-before-lookup-a1b2c3d`. */
+export function taskId(subject: string, commit: string): string {
+  const slug = subject
+    .replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, '')
+    .replace(/\(#\d+\)/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/, '');
+  return slug ? `${slug}-${commit.slice(0, 7)}` : commit.slice(0, 7);
+}
+
+export function entryFromCandidate(candidate: VerifiedCandidate): DraftEntry {
+  const prompt = draftPrompt(candidate.subject, candidate.body);
+  const module = moduleOf(candidate.files);
+  return {
+    task: {
+      id: taskId(candidate.subject, candidate.commit),
+      baseCommit: candidate.parent ?? '',
+      referenceCommit: candidate.commit,
+      prompt,
+      type: candidate.type,
+      difficulty: candidate.difficulty,
+      ...(module ? { module } : {}),
+      testFiles: candidate.verification.testFiles,
+      testCommand: candidate.verification.testCommand,
+    },
+    origin: {
+      subject: candidate.subject,
+      date: candidate.date,
+      draftPrompt: prompt,
+      changedFiles: candidate.files.map((f) => f.path),
+    },
+  };
+}
+
+export interface ManualEntryInput {
+  commit: string;
+  parent: string;
+  subject: string;
+  date: string;
+  changedFiles: string[];
+  prompt: string;
+  testFiles: string[];
+  testCommand: string;
+  type: TaskType;
+  difficulty: Difficulty;
+  module?: string;
+  id?: string;
+}
+
+export function manualEntry(input: ManualEntryInput): DraftEntry {
+  return {
+    task: {
+      id: input.id ?? taskId(input.subject, input.commit),
+      baseCommit: input.parent,
+      referenceCommit: input.commit,
+      prompt: input.prompt,
+      type: input.type,
+      difficulty: input.difficulty,
+      ...(input.module ? { module: input.module } : {}),
+      testFiles: input.testFiles,
+      testCommand: input.testCommand,
+    },
+    origin: { subject: input.subject, date: input.date, draftPrompt: '', changedFiles: input.changedFiles, manual: true },
+  };
+}
+
+/** Picks a balanced set of verified candidates and turns them into draft tasks. */
+export function draftSuite(
+  candidates: readonly VerifiedCandidate[],
+  options: StratifyOptions & { createdAt: string },
+): Draft {
+  const pool = candidates
+    .filter((c) => c.verification.accepted && c.parent)
+    .map((c) => ({ candidate: c, type: c.type, difficulty: c.difficulty, module: moduleOf(c.files), date: c.date }));
+  const picked = stratify(pool, options);
+  return { version: 1, createdAt: options.createdAt, entries: picked.map((p) => entryFromCandidate(p.candidate)) };
+}
+
+export interface ReviewItem {
+  id: string;
+  errors: ValidationIssue[];
+  warnings: PromptWarning[];
+}
+
+export interface DraftReview {
+  /** No errors anywhere; warnings may remain. */
+  ok: boolean;
+  /** Problems with the draft file itself. */
+  errors: ValidationIssue[];
+  items: ReviewItem[];
+  tasks: Task[];
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Validates a (possibly hand-edited) draft and checks every prompt for leaks. */
+export function reviewDraft(input: unknown): DraftReview {
+  if (!isRecord(input) || !Array.isArray(input['entries'])) {
+    return { ok: false, errors: [{ path: 'entries', message: 'expected an array of draft entries' }], items: [], tasks: [] };
+  }
+  const errors: ValidationIssue[] = [];
+  if ((input['entries'] as unknown[]).length === 0) errors.push({ path: 'entries', message: 'must not be empty' });
+
+  const seen = new Set<string>();
+  const items: ReviewItem[] = [];
+  const tasks: Task[] = [];
+  (input['entries'] as unknown[]).forEach((entry, i) => {
+    const raw = isRecord(entry) ? entry['task'] : undefined;
+    const origin = isRecord(entry) && isRecord(entry['origin']) ? entry['origin'] : {};
+    const result = validateTask(raw);
+    const id = isRecord(raw) && typeof raw['id'] === 'string' ? raw['id'] : `entries[${i}]`;
+    const itemErrors = result.ok ? [] : result.issues.map((issue) => ({ ...issue, path: `task.${issue.path}` }));
+    if (result.ok) {
+      if (seen.has(result.value.id)) itemErrors.push({ path: 'task.id', message: `duplicate task id "${result.value.id}"` });
+      seen.add(result.value.id);
+      tasks.push(result.value);
+    }
+    const prompt = isRecord(raw) && typeof raw['prompt'] === 'string' ? raw['prompt'] : '';
+    const changed = Array.isArray(origin['changedFiles']) ? origin['changedFiles'].filter((f): f is string => typeof f === 'string') : [];
+    const draft = typeof origin['draftPrompt'] === 'string' && origin['draftPrompt'] ? origin['draftPrompt'] : undefined;
+    items.push({ id, errors: itemErrors, warnings: checkPrompt(prompt, changed, draft) });
+  });
+
+  const ok = errors.length === 0 && items.every((item) => item.errors.length === 0);
+  return { ok, errors, items, tasks };
+}
+
+const sameTasks = (a: readonly Task[], b: readonly Task[]) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The suite to store for `name`: version 1 if new, the next version if the tasks changed,
+ * or the existing latest version unchanged. Published versions are never modified.
+ */
+export function nextSuiteVersion(
+  latest: Suite | undefined,
+  name: string,
+  tasks: readonly Task[],
+  createdAt: string,
+): { suite: Suite; changed: boolean } {
+  if (latest && sameTasks(latest.tasks, tasks)) return { suite: latest, changed: false };
+  return { suite: { name, version: (latest?.version ?? 0) + 1, createdAt, tasks: [...tasks] }, changed: true };
+}

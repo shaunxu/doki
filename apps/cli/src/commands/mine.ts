@@ -72,6 +72,8 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
           timeoutMs: opts.timeout * 1000,
           onProgress: (event) => reportProgress(io.err, event),
         });
+        const stored = await doki.storeVerified(kept, verification);
+        io.err(`Saved ${stored} verified candidates to .doki/candidates.json; next: doki suite draft`);
       }
 
       if (opts.json) {

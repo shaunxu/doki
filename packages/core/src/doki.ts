@@ -4,6 +4,16 @@ import { detectAgent, type AgentDetection } from './agents/detect.ts';
 import { headCommit, isGitRepo } from './git/git.ts';
 import { mine, type MineOptions, type MineResult } from './mine/mine.ts';
 import { verify, type VerifyOptions, type VerifyResult, type VerifyTarget } from './verify/verify.ts';
+import type { Candidate } from './mine/mine.ts';
+import {
+  addManualTask,
+  createDraft,
+  listSuites,
+  reviewCurrentDraft,
+  saveDraftAsSuite,
+  storeVerified,
+  type ManualTaskInput,
+} from './suite/service.ts';
 
 export interface DokiOptions {
   /** Path of the repository under evaluation. */
@@ -27,6 +37,17 @@ export interface Doki {
   mine(options?: MineOptions): Promise<MineResult>;
   /** Fail-to-pass check of each target in a throwaway worktree. Runs the configured test command; never calls a model. */
   verify(targets: readonly VerifyTarget[], options: VerifyOptions): Promise<VerifyResult[]>;
+  /** Stores the candidates that passed verification in `.doki/candidates.json` for drafting. */
+  storeVerified(candidates: readonly Candidate[], results: readonly VerifyResult[]): Promise<number>;
+  /** Picks a balanced set of verified candidates into `.doki/draft.json`. */
+  draftSuite(options: Parameters<typeof createDraft>[1]): ReturnType<typeof createDraft>;
+  /** Adds a hand-picked task to the draft. */
+  addTask(input: ManualTaskInput): ReturnType<typeof addManualTask>;
+  /** Validates the draft and checks prompts for leaks. */
+  reviewDraft(): ReturnType<typeof reviewCurrentDraft>;
+  /** Fixes the draft as a new (immutable) version of suite `name`. */
+  saveSuite(name: string, options?: Parameters<typeof saveDraftAsSuite>[2]): ReturnType<typeof saveDraftAsSuite>;
+  listSuites(): ReturnType<typeof listSuites>;
 }
 
 /** The facade every surface uses. */
@@ -50,5 +71,11 @@ export function createDoki(options: DokiOptions): Doki {
     verify(targets, options) {
       return verify(repo, targets, options);
     },
+    storeVerified: (candidates, results) => storeVerified(repo, candidates, results),
+    draftSuite: (options) => createDraft(repo, options),
+    addTask: (input) => addManualTask(repo, input),
+    reviewDraft: () => reviewCurrentDraft(repo),
+    saveSuite: (name, options) => saveDraftAsSuite(repo, name, options),
+    listSuites: () => listSuites(repo),
   };
 }

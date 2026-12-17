@@ -3,6 +3,7 @@ import { CORE_VERSION, createDoki } from '@doki/core';
 import type { AgentAdapter } from '@doki/schema';
 import { builtinAdapters } from './adapters.ts';
 import { registerMine } from './commands/mine.ts';
+import { registerSuite } from './commands/suite.ts';
 import type { CliIO } from './context.ts';
 
 export type { CliIO } from './context.ts';
@@ -57,6 +58,7 @@ export function createProgram(deps: CliDeps = {}): Command {
     });
 
   registerMine(program, { io, adapters });
+  registerSuite(program, { io, adapters });
 
   return program;
 }

@@ -1,4 +1,4 @@
-export { DEFAULT_THRESHOLDS, EXCLUSION_REASONS, evaluate, mine, toGitDate } from './mine.ts';
+export { DEFAULT_THRESHOLDS, EXCLUSION_REASONS, evaluate, inspectCommit, mine, toGitDate } from './mine.ts';
 export type { Candidate, ChangedFile, ExclusionReason, MineOptions, MineResult, MineThresholds } from './mine.ts';
 export {
   FILE_KINDS,
