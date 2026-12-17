@@ -1,6 +1,6 @@
 import type { Command } from 'commander';
 import { createDoki, type RunEvent } from '@doki/core';
-import type { Run } from '@doki/schema';
+import type { Run, Verdict } from '@doki/schema';
 import type { CliContext, CliIO } from '../context.ts';
 import { parsePositive } from '../options.ts';
 
@@ -16,6 +16,9 @@ interface RunFlags {
   timeout?: number;
   testTimeout?: number;
   keepWorktrees?: boolean;
+  build?: string;
+  regression?: string;
+  referenceCheck: boolean;
 }
 
 /** `name` or `name@v3`. */
@@ -27,24 +30,33 @@ export function parseSuiteRef(ref: string): { name: string; version?: number } {
 function reporter(io: CliIO): (event: RunEvent) => void {
   return (event) => {
     if (event.type === 'suite-start') io.out(`Running ${event.suite} with ${event.configId}: ${event.total} runs`);
+    else if (event.type === 'reference-start') io.err(`checking the reference solution of ${event.taskId}`);
+    else if (event.type === 'reference-end' && !event.reference.acceptance) {
+      io.out(`! ${event.taskId}: the reference solution fails its tests here; its runs are skipped and not scored`);
+    }
     else if (event.type === 'run-start') io.err(`[${event.index + 1}/${event.total}] ${event.taskId} #${event.attempt} (${event.runId})`);
     else if (event.type === 'run-phase') io.err(`        ${event.phase}`);
-    else if (event.type === 'run-end') io.out(`[${event.index + 1}/${event.total}] ${describe(event.run)}`);
+    else if (event.type === 'run-end') io.out(`[${event.index + 1}/${event.total}] ${describe(event.run, event.verdict)}`);
   };
 }
 
-function describe(run: Run): string {
-  const tests = run.acceptance
-    ? run.acceptance.timedOut
-      ? 'tests timed out'
-      : run.acceptance.exitCode === 0
-        ? 'tests passed'
-        : 'tests failed'
-    : 'tests not run';
+export function describeVerdict(verdict: Verdict): string {
+  return verdict.outcome === 'failed' ? `failed (${verdict.failures.join(', ')})` : verdict.outcome;
+}
+
+function describe(run: Run, verdict: Verdict): string {
   const seconds = (run.durationMs / 1000).toFixed(1);
   const cost = run.costUsd !== undefined ? `  $${run.costUsd.toFixed(4)}` : '';
   const turns = run.turns !== undefined ? `  ${run.turns} turns` : '';
-  return `${run.taskId} #${run.attempt}  ${run.status.padEnd(9)} ${tests.padEnd(15)} ${seconds}s${cost}${turns}${run.error ? `  (${run.error})` : ''}`;
+  return `${run.taskId} #${run.attempt}  ${describeVerdict(verdict)}  ${seconds}s${cost}${turns}${run.error ? `  (${run.error})` : ''}`;
+}
+
+export function summarize(total: number, verdicts: readonly Verdict[]): string {
+  const count = (outcome: Verdict['outcome']) => verdicts.filter((v) => v.outcome === outcome).length;
+  const scored = count('passed') + count('failed');
+  const rate = scored > 0 ? ` (${Math.round((count('passed') / scored) * 100)}% of scored runs)` : '';
+  const voids = count('void') > 0 ? `, ${count('void')} void` : '';
+  return `${total} runs: ${count('passed')} passed, ${count('failed')} failed${voids}${rate}`;
 }
 
 export function registerRun(program: Command, { io, adapters }: CliContext): void {
@@ -61,6 +73,9 @@ export function registerRun(program: Command, { io, adapters }: CliContext): voi
     .option('--setup <cmd>', 'shell command run in each checkout before the agent (default: doki.config)')
     .option('--timeout <minutes>', 'agent time limit per run (default: doki.config, else 30)', parsePositive)
     .option('--test-timeout <minutes>', 'acceptance test time limit (default: doki.config, else 10)', parsePositive)
+    .option('--build <cmd>', 'build command run after the agent; a failing build fails the run (default: doki.config)')
+    .option('--regression <cmd>', "command running the project's existing tests after the agent (default: doki.config)")
+    .option('--no-reference-check', 'skip checking that each reference solution still passes here')
     .option('--keep-worktrees', 'keep each run\'s worktree in .doki/runs/<id>/worktree')
     .action(async (opts: RunFlags) => {
       if (opts.model && !opts.adapter) program.error('error: --model needs --adapter to define the config', { exitCode: 2 });
@@ -68,6 +83,8 @@ export function registerRun(program: Command, { io, adapters }: CliContext): voi
       const controller = new AbortController();
       const onSigint = () => controller.abort(new Error('interrupted'));
       process.once('SIGINT', onSigint);
+      const report = reporter(io);
+      const verdicts: Verdict[] = [];
       try {
         const runs = await createDoki({ repo: opts.repo, adapters }).run({
           suite: name,
@@ -80,14 +97,17 @@ export function registerRun(program: Command, { io, adapters }: CliContext): voi
           ...(opts.timeout !== undefined ? { agentTimeoutMs: opts.timeout * 60_000 } : {}),
           ...(opts.testTimeout !== undefined ? { testTimeoutMs: opts.testTimeout * 60_000 } : {}),
           keepWorktrees: opts.keepWorktrees ?? false,
+          ...(opts.build ? { buildCommand: opts.build } : {}),
+          ...(opts.regression ? { regressionCommand: opts.regression } : {}),
+          checkReference: opts.referenceCheck,
           signal: controller.signal,
-          onEvent: reporter(io),
+          onEvent: (event) => {
+            if (event.type === 'run-end') verdicts.push(event.verdict);
+            report(event);
+          },
         });
-        const passed = runs.filter((r) => r.acceptance?.exitCode === 0).length;
-        const byStatus = new Map<string, number>();
-        for (const r of runs) byStatus.set(r.status, (byStatus.get(r.status) ?? 0) + 1);
         io.out('');
-        io.out(`${runs.length} runs: ${[...byStatus].map(([s, n]) => `${n} ${s}`).join(', ')}; acceptance tests passed in ${passed}`);
+        io.out(summarize(runs.length, verdicts));
         io.out('Artifacts are in .doki/runs/<run-id>/');
       } finally {
         process.removeListener('SIGINT', onSigint);

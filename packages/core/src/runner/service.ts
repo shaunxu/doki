@@ -44,6 +44,8 @@ export async function startRun(repo: string, adapters: readonly AgentAdapter[], 
     const defaults: Partial<RunSuiteOptions> = {
       ...(project.repeat !== undefined ? { repeat: project.repeat } : {}),
       ...(project.setupCommand !== undefined ? { setupCommand: project.setupCommand } : {}),
+      ...(project.buildCommand !== undefined ? { buildCommand: project.buildCommand } : {}),
+      ...(project.regressionCommand !== undefined ? { regressionCommand: project.regressionCommand } : {}),
       ...(project.timeouts?.agent !== undefined ? { agentTimeoutMs: project.timeouts.agent * MINUTE } : {}),
       ...(project.timeouts?.test !== undefined ? { testTimeoutMs: project.timeouts.test * MINUTE } : {}),
       ...(project.timeouts?.setup !== undefined ? { setupTimeoutMs: project.timeouts.setup * MINUTE } : {}),

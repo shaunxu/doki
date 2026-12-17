@@ -58,7 +58,7 @@ describe('ledger', () => {
     l.saveSuite(suite);
     const hash = l.saveConfig(config, '2026-12-17T09:00:00Z');
     l.saveRun(makeRun('r1', hash));
-    l.saveVerdict({ runId: 'r1', passed: true, failures: [], warnings: [], metrics: { durationMs: 1000 } });
+    l.saveVerdict({ runId: 'r1', outcome: 'passed', failures: [], warnings: [], metrics: { durationMs: 1000 } });
 
     const json = (...p: string[]) => JSON.parse(readFileSync(join(dir.path, '.doki', ...p), 'utf8')) as Record<string, unknown>;
     expect(json('suites', 'bugfix', 'v1.json')).toEqual({ schemaVersion: 1, ...suite });
@@ -71,7 +71,7 @@ describe('ledger', () => {
     });
     expect(json('configs', 'cc', `${hash}.json`)).toEqual(json('configs', 'cc.json'));
     expect(json('runs', 'r1', 'run.json')).toMatchObject({ schemaVersion: 1, id: 'r1' });
-    expect(json('runs', 'r1', 'verdict.json')).toMatchObject({ schemaVersion: 1, runId: 'r1', passed: true });
+    expect(json('runs', 'r1', 'verdict.json')).toMatchObject({ schemaVersion: 1, runId: 'r1', outcome: 'passed' });
     expect(readFileSync(join(dir.path, '.doki', 'suites', 'bugfix', 'v1.json'), 'utf8')).toMatch(/^\{\n  "schemaVersion": 1,\n/);
     // Nothing else is written: no database, no leftover temp files.
     expect(readdirSync(join(dir.path, '.doki')).sort()).toEqual(['configs', 'runs', 'suites']);
@@ -178,7 +178,7 @@ describe('ledger', () => {
     expect(l.listRuns({ suite: { name: 'bugfix', version: 1 }, configId: 'cc' })).toHaveLength(3);
     expect(l.listRuns({ configId: 'other' })).toEqual([]);
 
-    const verdict: Verdict = { runId: 'r3', passed: false, failures: ['timeout'], warnings: [], metrics: { durationMs: 1000 } };
+    const verdict: Verdict = { runId: 'r3', outcome: 'failed', failures: ['timeout'], warnings: [], metrics: { durationMs: 1000 } };
     l.saveVerdict(verdict);
     expect(l.getVerdict('r3')).toEqual(verdict);
     l.saveVerdict({ ...verdict, failures: ['agent-error'] });
@@ -194,7 +194,7 @@ describe('ledger', () => {
     expect(() => l.saveRun(makeRun('r1', hash, { suite: { name: 'bugfix', version: 9 } }))).toThrow(/unknown suite bugfix@v9/);
     l.saveRun(makeRun('r1', hash));
     expect(() => l.saveRun(makeRun('r1', hash))).toThrow(/run r1 already exists/);
-    expect(() => l.saveVerdict({ runId: 'ghost', passed: true, failures: [], warnings: [], metrics: { durationMs: 0 } })).toThrow(
+    expect(() => l.saveVerdict({ runId: 'ghost', outcome: 'passed', failures: [], warnings: [], metrics: { durationMs: 0 } })).toThrow(
       /unknown run ghost/,
     );
   });

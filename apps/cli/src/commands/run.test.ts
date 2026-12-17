@@ -49,13 +49,14 @@ describe('doki run', () => {
     const result = await doki(['run', '--suite', 'math', '--config', 'fake-a', '--adapter', 'fake', '--repeat', '2']);
     expect(result.error).toBeUndefined();
     expect(result.out).toContain('Running math@v1 with fake-a: 2 runs');
-    expect(result.out).toMatch(/\[2\/2\] add-numbers-correctly-[0-9a-f]{7} #2 {2}completed tests passed/);
-    expect(result.out).toContain('2 runs: 2 completed; acceptance tests passed in 2');
+    expect(result.out).toMatch(/\[2\/2\] add-numbers-correctly-[0-9a-f]{7} #2 {2}passed {2}/);
+    expect(result.out).toContain('2 runs: 2 passed, 0 failed (100% of scored runs)');
+    expect(result.err).toContain('checking the reference solution of add-numbers-correctly-');
     expect(result.err).toContain('        agent');
 
     // The config is now in the ledger and can be reused by id.
     const again = await doki(['run', '--suite', 'math@v1', '--config', 'fake-a', '--repeat', '1']);
-    expect(again.out).toContain('1 runs: 1 completed');
+    expect(again.out).toContain('1 runs: 1 passed');
     const ledger = openLedger(repo!.path);
     try {
       expect(ledger.listRuns({ configId: 'fake-a' })).toHaveLength(3);
@@ -72,9 +73,9 @@ describe('doki run', () => {
     );
     const result = await doki(['run', '--suite', 'math', '--config', 'from-config']);
     expect(result.error).toBeUndefined();
-    expect(result.out).toContain('1 runs: 1 completed');
+    expect(result.out).toContain('1 runs: 1 passed');
     // A flag still wins over the file.
-    expect((await doki(['run', '--suite', 'math', '--config', 'from-config', '--repeat', '2'])).out).toContain('2 runs: 2 completed');
+    expect((await doki(['run', '--suite', 'math', '--config', 'from-config', '--repeat', '2'])).out).toContain('2 runs: 2 passed');
     const ledger = openLedger(repo!.path);
     try {
       expect(ledger.getConfig('from-config')?.config).toEqual({ id: 'from-config', adapter: 'fake', model: 'm1' });
@@ -89,6 +90,15 @@ describe('doki run', () => {
     expect(String((await doki(['run', '--suite', 'math', '--config', 'x'])).error)).toMatch(/unknown config "x"/);
     expect(String((await doki(['run', '--suite', 'math', '--config', 'x', '--adapter', 'claude-code'])).error)).toMatch(/no adapter "claude-code"/);
     expect((await doki(['run', '--suite', 'math', '--config', 'x', '--model', 'm'])).error).toMatchObject({ exitCode: 2 });
+  });
+
+  it('re-judges recorded runs', async () => {
+    await setup();
+    await doki(['run', '--suite', 'math', '--config', 'fake-a', '--adapter', 'fake', '--repeat', '2']);
+    expect((await doki(['judge', '--suite', 'math@v1', '--config', 'fake-a'])).out).toBe(
+      'Re-judged 2 runs: 2 passed, 0 failed (100% of scored runs)',
+    );
+    expect((await doki(['judge', '--config', 'other'])).out).toBe('Re-judged 0 runs: 0 passed, 0 failed');
   });
 
   it('parses suite references', () => {

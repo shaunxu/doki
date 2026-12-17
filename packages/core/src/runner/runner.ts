@@ -1,11 +1,12 @@
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AgentAdapter, AgentConfig, AgentOutputSummary, Run, RunEnvironment, RunStatus, Suite, Task } from '@doki/schema';
+import type { AgentAdapter, AgentConfig, AgentOutputSummary, ReferenceCheck, Run, Verdict, RunEnvironment, RunStatus, Suite, Task } from '@doki/schema';
 import { detectAgent } from '../agents/detect.ts';
 import { fanOut, type EventSink, type RunEvent } from '../events/events.ts';
 import { git } from '../git/git.ts';
 import { copyFilesFromCommit, createIsolatedCheckout } from '../git/isolated.ts';
 import { existingPaths } from '../git/worktree.ts';
+import { judgeRun } from '../judge/judge.ts';
 import type { Ledger } from '../ledger/ledger.ts';
 import { RUN_ARTIFACTS, newRunId } from '../ledger/paths.ts';
 import { runCommand, runShell } from '../util/process.ts';
@@ -27,6 +28,15 @@ export interface RunSuiteOptions {
   testTimeoutMs?: number;
   /** Setup command time limit. Default 15 minutes. */
   setupTimeoutMs?: number;
+  /** Shell command that builds the project, run after the agent (and on the reference). */
+  buildCommand?: string;
+  /** Shell command that runs the project's existing tests, run after the agent (and on the reference). */
+  regressionCommand?: string;
+  /**
+   * Check once per task that the reference solution passes the same checks here before running the agent.
+   * Tasks whose reference fails are skipped and judged void. Default true.
+   */
+  checkReference?: boolean;
   /** Keep each run's working copy in `.doki/runs/<id>/worktree` for inspection instead of deleting it. */
   keepWorktrees?: boolean;
   signal?: AbortSignal;
@@ -48,7 +58,7 @@ async function readReport(adapter: AgentAdapter, traceFile: string): Promise<Age
   }
 }
 
-function metricsOf(summary: AgentOutputSummary): Partial<Run> {
+function reportedMetrics(summary: AgentOutputSummary): Partial<Run> {
   return {
     ...(summary.tokens ? { tokens: summary.tokens } : {}),
     ...(summary.costUsd !== undefined ? { costUsd: summary.costUsd } : {}),
@@ -97,23 +107,72 @@ export async function runSuite(ledger: Ledger, options: RunSuiteOptions): Promis
   emit({ type: 'suite-start', suite: `${options.suite.name}@v${options.suite.version}`, configId: options.config.id, total });
 
   const runs: Run[] = [];
+  const verdicts: Verdict[] = [];
   let index = 0;
   for (const task of tasks) {
+    let reference: ReferenceOutcome | undefined;
+    if (options.checkReference !== false) {
+      emit({ type: 'reference-start', taskId: task.id });
+      reference = await checkReference(ledger.repo, task, options);
+      emit({ type: 'reference-end', taskId: task.id, reference: reference.check });
+    }
     for (let attempt = 1; attempt <= repeat; attempt++) {
       options.signal?.throwIfAborted();
-      const run = await runOnce(ledger, task, attempt, { ...options, configHash, env, emit, index, total });
+      const run = await runOnce(ledger, task, attempt, { ...options, configHash, env, emit, index, total, reference });
       ledger.saveRun(run);
+      const verdict = judgeRun(run);
+      ledger.saveVerdict(verdict);
       runs.push(run);
-      emit({ type: 'run-end', run, index, total });
+      verdicts.push(verdict);
+      emit({ type: 'run-end', run, verdict, index, total });
       index++;
       options.signal?.throwIfAborted();
     }
   }
-  emit({ type: 'suite-end', runs });
+  emit({ type: 'suite-end', runs, verdicts });
   return runs;
 }
 
+interface ReferenceOutcome {
+  check: ReferenceCheck;
+  log: string;
+}
+
+const LOG_LIMIT = 256 * 1024;
+
+/** Runs setup, acceptance tests, build and regression on the reference commit in a throwaway checkout. */
+async function checkReference(repo: string, task: Task, options: RunSuiteOptions): Promise<ReferenceOutcome> {
+  const signal = options.signal ? { signal: options.signal } : {};
+  const log: string[] = [];
+  const step = async (name: string, command: string, timeoutMs: number, cwd: string): Promise<boolean> => {
+    const result = await runShell(command, { cwd, timeoutMs, maxOutput: LOG_LIMIT, ...signal });
+    options.signal?.throwIfAborted();
+    const ended = result.timedOut ? 'timed out' : `exit ${result.exitCode}`;
+    log.push(`== ${name}: ${command} (${ended})`, result.output.trimEnd(), '');
+    return !result.timedOut && result.exitCode === 0;
+  };
+  let checkout;
+  try {
+    checkout = await createIsolatedCheckout(repo, task.referenceCommit);
+  } catch (error) {
+    return { check: { acceptance: false }, log: `cannot check out ${task.referenceCommit}: ${(error as Error).message}\n` };
+  }
+  try {
+    if (options.setupCommand && !(await step('setup', options.setupCommand, options.setupTimeoutMs ?? 15 * MINUTE, checkout.path))) {
+      return { check: { acceptance: false }, log: log.join('\n') };
+    }
+    const testTimeout = options.testTimeoutMs ?? 10 * MINUTE;
+    const check: ReferenceCheck = { acceptance: await step('acceptance tests', task.testCommand, testTimeout, checkout.path) };
+    if (options.buildCommand) check.build = await step('build', options.buildCommand, testTimeout, checkout.path);
+    if (options.regressionCommand) check.regression = await step('regression', options.regressionCommand, testTimeout, checkout.path);
+    return { check, log: log.join('\n') };
+  } finally {
+    await checkout.remove();
+  }
+}
+
 interface RunContext extends RunSuiteOptions {
+  reference: ReferenceOutcome | undefined;
   configHash: string;
   env: RunEnvironment;
   emit: EventSink<RunEvent>;
@@ -142,8 +201,13 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
     artifacts: { diff: RUN_ARTIFACTS.diff, trace: RUN_ARTIFACTS.trace } as Run['artifacts'],
     env: ctx.env,
   };
+  if (ctx.reference) {
+    await writeFile(artifact(RUN_ARTIFACTS.referenceLog), ctx.reference.log);
+    base.artifacts.referenceLog = RUN_ARTIFACTS.referenceLog;
+  }
   const finish = (status: RunStatus, extra: Partial<Run> = {}): Run => ({
     ...base,
+    ...(ctx.reference ? { reference: ctx.reference.check } : {}),
     status,
     durationMs: Math.round(performance.now() - started),
     ...extra,
@@ -151,6 +215,10 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
 
   await writeFile(artifact(RUN_ARTIFACTS.diff), '');
   await writeFile(artifact(RUN_ARTIFACTS.trace), '');
+  if (ctx.reference && !ctx.reference.check.acceptance) {
+    // Not the agent's fault and not worth paying for: the task cannot be scored here.
+    return finish('error', { error: 'the reference solution fails its acceptance tests here (environment problem); skipped' });
+  }
   ctx.emit({ type: 'run-phase', runId, phase: 'checkout' });
   let worktree;
   try {
@@ -179,6 +247,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
     const invocation = ctx.adapter.buildInvocation({ prompt: task.prompt, cwd: worktree.path, config: ctx.config });
     let status: RunStatus;
     let exitCode: number | undefined;
+    let agentDurationMs: number | undefined;
     try {
       const agent = await runCommand(invocation.command, invocation.args, {
         cwd: worktree.path,
@@ -188,6 +257,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
       });
       ctx.signal?.throwIfAborted();
       status = agent.timedOut ? 'timeout' : agent.exitCode === 0 ? 'completed' : 'failed';
+      agentDurationMs = agent.durationMs;
       if (agent.exitCode !== null) exitCode = agent.exitCode;
     } catch (error) {
       if (ctx.signal?.aborted) throw error;
@@ -212,12 +282,32 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
       ...signal,
     });
     ctx.signal?.throwIfAborted();
+    const artifacts: Run['artifacts'] = { ...base.artifacts, testLog: RUN_ARTIFACTS.testLog };
+
+    const check = async (phase: 'build' | 'regression', command: string | undefined, log: 'buildLog' | 'regressionLog') => {
+      if (!command) return undefined;
+      ctx.emit({ type: 'run-phase', runId, phase });
+      const result = await runShell(command, {
+        cwd: worktree.path,
+        timeoutMs: ctx.testTimeoutMs ?? 10 * MINUTE,
+        outputFile: artifact(RUN_ARTIFACTS[log]),
+        ...signal,
+      });
+      ctx.signal?.throwIfAborted();
+      artifacts[log] = RUN_ARTIFACTS[log];
+      return { exitCode: result.exitCode, timedOut: result.timedOut, durationMs: result.durationMs };
+    };
+    const build = await check('build', ctx.buildCommand, 'buildLog');
+    const regression = await check('regression', ctx.regressionCommand, 'regressionLog');
 
     return finish(status, {
       ...(exitCode !== undefined ? { exitCode } : {}),
-      ...metricsOf(reported),
+      ...(agentDurationMs !== undefined ? { agentDurationMs } : {}),
+      ...reportedMetrics(reported),
       acceptance: { exitCode: tests.exitCode, timedOut: tests.timedOut, durationMs: tests.durationMs },
-      artifacts: { ...base.artifacts, testLog: RUN_ARTIFACTS.testLog },
+      ...(build ? { build } : {}),
+      ...(regression ? { regression } : {}),
+      artifacts,
     });
   } catch (error) {
     if (ctx.signal?.aborted) {

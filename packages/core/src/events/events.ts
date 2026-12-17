@@ -1,14 +1,16 @@
-import type { Run } from '@doki/schema';
+import type { ReferenceCheck, Run, Verdict } from '@doki/schema';
 
-export type RunPhase = 'checkout' | 'setup' | 'agent' | 'tests';
+export type RunPhase = 'checkout' | 'setup' | 'agent' | 'tests' | 'build' | 'regression';
 
 /** Progress of `runSuite`. Surfaces render these; core never prints. */
 export type RunEvent =
   | { type: 'suite-start'; suite: string; configId: string; total: number }
+  | { type: 'reference-start'; taskId: string }
+  | { type: 'reference-end'; taskId: string; reference: ReferenceCheck }
   | { type: 'run-start'; runId: string; taskId: string; attempt: number; index: number; total: number }
   | { type: 'run-phase'; runId: string; phase: RunPhase }
-  | { type: 'run-end'; run: Run; index: number; total: number }
-  | { type: 'suite-end'; runs: Run[] };
+  | { type: 'run-end'; run: Run; verdict: Verdict; index: number; total: number }
+  | { type: 'suite-end'; runs: Run[]; verdicts: Verdict[] };
 
 export type EventSink<E> = (event: E) => void;
 

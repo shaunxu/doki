@@ -17,7 +17,14 @@ export const CANDIDATES_FILE = 'candidates.json';
 export const DRAFT_FILE = 'draft.json';
 
 /** Standard artifact names inside a run directory. */
-export const RUN_ARTIFACTS = { diff: 'diff.patch', trace: 'agent-output.log', testLog: 'test.log' } as const;
+export const RUN_ARTIFACTS = {
+  diff: 'diff.patch',
+  trace: 'agent-output.log',
+  testLog: 'test.log',
+  buildLog: 'build.log',
+  regressionLog: 'regression.log',
+  referenceLog: 'reference.log',
+} as const;
 
 export function dokiDir(repo: string): string {
   return join(repo, DOKI_DIR);
