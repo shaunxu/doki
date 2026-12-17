@@ -84,6 +84,8 @@ const toAttempt = (phase: VerifyPhase, r: ShellResult): VerifyAttempt => ({
 export async function verifyCandidate(repo: string, target: VerifyTarget, options: VerifyOptions): Promise<VerifyResult> {
   const repeat = options.repeat ?? 3;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (!Number.isInteger(repeat) || repeat < 1) throw new RangeError(`repeat must be a positive integer, got ${repeat}`);
+  if (!(timeoutMs > 0)) throw new RangeError(`timeoutMs must be positive, got ${timeoutMs}`);
   const declared = target.files.filter((f) => f.kind === 'test').map((f) => f.path);
   const attempts: VerifyAttempt[] = [];
   const base = { commit: target.commit, parent: target.parent, attempts };
@@ -145,6 +147,7 @@ export async function verifyCandidate(repo: string, target: VerifyTarget, option
     }
 
     // Old code, new tests: they must fail, otherwise they cannot tell a fix from no fix.
+    // A timeout counts as failing here: the bug being fixed may well be a hang.
     await worktree.checkout(parent);
     await git(worktree.path, ['checkout', target.commit, '--', ...testFiles]);
     const before = await run('base', testCommand, timeoutMs);

@@ -97,6 +97,13 @@ describe('verify', () => {
     expect((await verifyCandidate(r.path, target(c, parent), { testCommand: TEST_COMMAND })).rejection?.reason).toBe('no-test-files');
   });
 
+  it('rejects invalid options', async () => {
+    const { r, parent } = await setup();
+    const c = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } });
+    await expect(verifyCandidate(r.path, target(c, parent), { testCommand: TEST_COMMAND, repeat: 0 })).rejects.toThrow(RangeError);
+    await expect(verifyCandidate(r.path, target(c, parent), { testCommand: TEST_COMMAND, timeoutMs: 0 })).rejects.toThrow(RangeError);
+  });
+
   it('cleans up its worktrees', async () => {
     const { r, parent } = await setup();
     const c = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } });

@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { createDoki, type Candidate, type MineThresholds, type VerifyProgress, type VerifyResult } from '@doki/core';
 import type { CliContext } from '../context.ts';
-import { parseCount } from '../options.ts';
+import { parseCount, parsePositive } from '../options.ts';
 
 interface MineFlags {
   repo: string;
@@ -41,8 +41,8 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
     .option('--verify', 'run the fail-to-pass check on each candidate (needs --test-command)')
     .option('--test-command <cmd>', 'shell command that runs the tests; {files} expands to the test files')
     .option('--setup <cmd>', 'shell command run in each worktree before testing, e.g. "pnpm install"')
-    .option('--repeat <n>', 'times the reference commit must pass', parseCount, 3)
-    .option('--timeout <seconds>', 'timeout per test run', parseCount, 600)
+    .option('--repeat <n>', 'times the reference commit must pass', parsePositive, 3)
+    .option('--timeout <seconds>', 'timeout per test run', parsePositive, 600)
     .option('--all', 'also list excluded commits and why')
     .option('--json', 'print the full result as JSON')
     .action(async (opts: MineFlags) => {

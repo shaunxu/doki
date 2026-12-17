@@ -71,5 +71,7 @@ describe('doki mine', () => {
 
   it('rejects invalid numbers', async () => {
     await expect(mine(['--max-lines', 'abc'])).rejects.toMatchObject({ code: 'commander.invalidArgument' });
+    await expect(mine(['--repeat', '0'])).rejects.toMatchObject({ code: 'commander.invalidArgument' });
+    await expect(mine(['--timeout', '0'])).rejects.toMatchObject({ code: 'commander.invalidArgument' });
   });
 });
