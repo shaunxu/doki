@@ -1,0 +1,137 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createTempRepo, type TempRepo } from '@doki/testkit';
+import { git } from '../git/git.ts';
+import { mine } from '../mine/mine.ts';
+import { verify, verifyCandidate, type VerifyProgress, type VerifyTarget } from './verify.ts';
+
+// A tiny project whose "test runner" is plain node, so tests need no install step.
+const addV1 = 'module.exports = (a, b) => a - b;\n';
+const addV2 = 'module.exports = (a, b) => a + b;\n';
+const addTest = `const add = require('../src/add.cjs');
+if (add(1, 2) !== 3) { console.error('add(1, 2) should be 3'); process.exit(1); }
+`;
+// Passes on the first run, fails on the second: a flaky test.
+const flakyTest = `const fs = require('node:fs');
+const n = fs.existsSync('.runs') ? Number(fs.readFileSync('.runs', 'utf8')) + 1 : 1;
+fs.writeFileSync('.runs', String(n));
+process.exit(n === 2 ? 1 : 0);
+`;
+const TEST_COMMAND = 'for f in {files}; do node "$f" || exit 1; done';
+
+const target = (commit: string, parent: string | undefined, tests = ['test/add.test.cjs']): VerifyTarget => ({
+  commit,
+  parent,
+  files: [{ path: 'src/add.cjs', kind: 'source' }, ...tests.map((path) => ({ path, kind: 'test' as const }))],
+});
+
+describe('verify', () => {
+  let repo: TempRepo | undefined;
+  afterEach(() => repo?.cleanup());
+
+  async function setup() {
+    repo = await createTempRepo([{ message: 'feat: add with a bug', files: { 'src/add.cjs': addV1 } }]);
+    const parent = await repo.git('rev-parse', 'HEAD');
+    return { r: repo, parent };
+  }
+
+  it('accepts a commit whose tests fail before and pass after', async () => {
+    const { r, parent } = await setup();
+    const fix = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } });
+    const result = await verifyCandidate(r.path, target(fix, parent), { testCommand: TEST_COMMAND, repeat: 3 });
+    expect(result).toMatchObject({ accepted: true, testFiles: ['test/add.test.cjs'] });
+    expect(result.testCommand).toBe('for f in test/add.test.cjs; do node "$f" || exit 1; done');
+    expect(result.attempts.map((a) => [a.phase, a.exitCode])).toEqual([
+      ['reference', 0],
+      ['reference', 0],
+      ['reference', 0],
+      ['base', 1],
+    ]);
+    expect(result.attempts[3]?.outputTail).toContain('add(1, 2) should be 3');
+  });
+
+  it('rejects tests that already pass on the old code', async () => {
+    const { r, parent } = await setup();
+    const weak = 'require("../src/add.cjs"); process.exit(0);\n';
+    const c = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': weak } });
+    const result = await verifyCandidate(r.path, target(c, parent), { testCommand: TEST_COMMAND });
+    expect(result.rejection?.reason).toBe('passes-without-fix');
+  });
+
+  it('rejects flaky tests', async () => {
+    const { r, parent } = await setup();
+    const c = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': flakyTest } });
+    const result = await verifyCandidate(r.path, target(c, parent), { testCommand: TEST_COMMAND, repeat: 3 });
+    expect(result.rejection).toEqual({ reason: 'flaky', detail: 'tests passed 2 of 3 times on the reference commit' });
+  });
+
+  it('rejects when the reference commit cannot pass, setup fails or tests hang', async () => {
+    const { r, parent } = await setup();
+    const c = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } });
+    const t = target(c, parent);
+
+    expect((await verifyCandidate(r.path, t, { testCommand: 'exit 1' })).rejection?.reason).toBe('reference-fails');
+
+    const setupFailed = await verifyCandidate(r.path, t, { testCommand: TEST_COMMAND, setupCommand: 'echo boom; exit 2' });
+    expect(setupFailed.rejection).toEqual({ reason: 'setup-failed', detail: 'setup command exited with 2' });
+    expect(setupFailed.attempts[0]?.outputTail).toContain('boom');
+
+    const hung = await verifyCandidate(r.path, t, { testCommand: 'sleep 5', timeoutMs: 200 });
+    expect(hung.rejection?.reason).toBe('timeout');
+  });
+
+  it('runs the setup command inside the worktree before testing', async () => {
+    const { r, parent } = await setup();
+    const needsSetup = `require('node:fs').accessSync('.installed');\n${addTest}`;
+    const c = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': needsSetup } });
+    const result = await verifyCandidate(r.path, target(c, parent), { testCommand: TEST_COMMAND, setupCommand: 'touch .installed' });
+    expect(result.accepted).toBe(true);
+    expect(result.attempts[0]?.phase).toBe('setup');
+  });
+
+  it('handles commits without a parent or without test files', async () => {
+    const { r, parent } = await setup();
+    expect((await verifyCandidate(r.path, target(parent, undefined), { testCommand: TEST_COMMAND })).rejection?.reason).toBe('no-parent');
+    const c = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2 } });
+    expect((await verifyCandidate(r.path, target(c, parent), { testCommand: TEST_COMMAND })).rejection?.reason).toBe('no-test-files');
+  });
+
+  it('rejects invalid options', async () => {
+    const { r, parent } = await setup();
+    const c = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } });
+    await expect(verifyCandidate(r.path, target(c, parent), { testCommand: TEST_COMMAND, repeat: 0 })).rejects.toThrow(RangeError);
+    await expect(verifyCandidate(r.path, target(c, parent), { testCommand: TEST_COMMAND, timeoutMs: 0 })).rejects.toThrow(RangeError);
+  });
+
+  it('cleans up its worktrees', async () => {
+    const { r, parent } = await setup();
+    const c = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } });
+    const marker = join(r.path, '.wt');
+    await verifyCandidate(r.path, target(c, parent), { testCommand: `pwd > '${marker}'; ${TEST_COMMAND}`, repeat: 1 });
+    const worktreePath = readFileSync(marker, 'utf8').trim();
+    expect(worktreePath).not.toBe('');
+    expect(existsSync(worktreePath)).toBe(false);
+    expect(await git(r.path, ['worktree', 'list', '--porcelain'])).not.toContain(worktreePath);
+  });
+
+  it('verifies mined candidates in order and reports progress', async () => {
+    const { r } = await setup();
+    await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } });
+    const kept = (await mine(r.path)).candidates.filter((c) => c.excluded.length === 0);
+    expect(kept).toHaveLength(0); // too small for the default thresholds
+    const all = (await mine(r.path, { thresholds: { minLines: 1 } })).candidates.filter((c) => c.excluded.length === 0);
+    const events: VerifyProgress['type'][] = [];
+    const results = await verify(r.path, all, { testCommand: TEST_COMMAND, repeat: 1, onProgress: (e) => events.push(e.type) });
+    expect(results.map((x) => x.accepted)).toEqual([true]);
+    expect(events).toEqual(['start', 'attempt', 'attempt', 'done']);
+  });
+
+  it('stops when aborted', async () => {
+    const { r, parent } = await setup();
+    const c = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } });
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new Error('stop')), 200);
+    await expect(verifyCandidate(r.path, target(c, parent), { testCommand: 'sleep 5', signal: controller.signal })).rejects.toThrow('stop');
+  });
+});

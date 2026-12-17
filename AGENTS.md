@@ -39,7 +39,7 @@ pnpm monorepo，Node 24，TypeScript，ESM。
 - 包内相对引用写 `.ts` 后缀：`import { git } from './git/git.ts'`。
 - 只用可擦除的 TS 语法（`erasableSyntaxOnly`）：不用 `enum`、`namespace`、构造函数参数属性。用 `as const` 数组加联合类型代替 enum。
 - 类型导入用 `import type`（启用了 `verbatimModuleSyntax`）。
-- 执行外部命令用 `execFile` 加参数数组，不拼接 shell 字符串。
+- 执行外部命令用 `execFile` 加参数数组，不拼接 shell 字符串。唯一的例外是用户配置的测试命令和安装命令，它们本身就是 shell 命令，统一通过 core 的 `runShell()` 执行（独立进程组，超时会杀掉整组进程）；插入其中的路径用 `shellQuote()` 转义。
 - 跨包引用走包名（`@doki/core`），不用相对路径跨越包边界。
 - 代码、注释、CLI 输出用英文；`docs/` 下的文档用中文。
 
