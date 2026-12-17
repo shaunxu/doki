@@ -140,21 +140,26 @@ export function evaluate(
   };
 }
 
+const LOG_ARGS = ['--no-renames', '--numstat', `--format=${RECORD}%H${FIELD}%P${FIELD}%aI${FIELD}%s${FIELD}%b${FIELD}`];
+
 /** Scans non-merge commits and reports which could become tasks, and why the others cannot. Reads git only. */
 export async function mine(repo: string, options: MineOptions = {}): Promise<MineResult> {
-  const thresholds = { ...DEFAULT_THRESHOLDS, ...options.thresholds };
-  const args = [
-    'log',
-    '--no-merges',
-    '--no-renames',
-    '--numstat',
-    `--format=${RECORD}%H${FIELD}%P${FIELD}%aI${FIELD}%s${FIELD}%b${FIELD}`,
-  ];
+  const args = ['log', '--no-merges', ...LOG_ARGS];
   if (options.since) args.push(`--since=${toGitDate(options.since)}`);
   if (options.until) args.push(`--until=${toGitDate(options.until)}`);
   args.push(options.rev ?? 'HEAD', '--');
+  const candidates = parseLog(await git(repo, args), { ...DEFAULT_THRESHOLDS, ...options.thresholds });
+  return { scanned: candidates.length, candidates };
+}
 
-  const output = await git(repo, args);
+/** One commit evaluated like `mine` does, e.g. for a task entered by hand. */
+export async function inspectCommit(repo: string, rev: string, thresholds?: Partial<MineThresholds>): Promise<Candidate> {
+  const [candidate] = parseLog(await git(repo, ['log', '-1', ...LOG_ARGS, rev, '--']), { ...DEFAULT_THRESHOLDS, ...thresholds });
+  if (!candidate) throw new Error(`unknown commit "${rev}"`);
+  return candidate;
+}
+
+function parseLog(output: string, thresholds: MineThresholds): Candidate[] {
   const candidates: Candidate[] = [];
   for (const record of output.split(RECORD)) {
     if (!record.trim()) continue;
@@ -174,5 +179,5 @@ export async function mine(repo: string, options: MineOptions = {}): Promise<Min
       ),
     );
   }
-  return { scanned: candidates.length, candidates };
+  return candidates;
 }

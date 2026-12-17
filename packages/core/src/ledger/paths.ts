@@ -5,6 +5,10 @@ import { join } from 'node:path';
 export const DOKI_DIR = '.doki';
 export const DB_FILE = 'doki.db';
 export const RUNS_DIR = 'runs';
+/** Verified candidates from the last `mine --verify`. */
+export const CANDIDATES_FILE = 'candidates.json';
+/** The suite being drafted, edited by hand between `suite draft` and `suite save`. */
+export const DRAFT_FILE = 'draft.json';
 
 /** Standard artifact names inside a run directory. */
 export const RUN_ARTIFACTS = { diff: 'diff.patch', trace: 'trace.jsonl', testLog: 'test.log' } as const;
