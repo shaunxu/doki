@@ -9,6 +9,8 @@ export const SUITES_DIR = 'suites';
 export const CONFIGS_DIR = 'configs';
 /** One directory per run with its record, verdict and raw artifacts. Local only. */
 export const RUNS_DIR = 'runs';
+/** One baseline per suite: `baselines/<suite>.json`. Points at local runs, so it stays local too. */
+export const BASELINES_DIR = 'baselines';
 export const RUN_FILE = 'run.json';
 export const VERDICT_FILE = 'verdict.json';
 /** Verified candidates from the last `mine --verify`. */

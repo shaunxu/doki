@@ -199,6 +199,19 @@ describe('ledger', () => {
     );
   });
 
+  it('stores one baseline per suite, pointing at existing runs', async () => {
+    const l = await open();
+    l.saveSuite(suite);
+    const hash = l.saveConfig(config);
+    l.saveRun(makeRun('r1', hash));
+    const baseline = { suite: { name: 'bugfix', version: 1 }, configId: 'cc', configHash: hash, createdAt: '2026-12-17T12:00:00Z', runIds: ['r1'] };
+    expect(() => l.saveBaseline({ ...baseline, runIds: ['r1', 'ghost'] })).toThrow(/unknown run\(s\): ghost/);
+    expect(l.getBaseline('bugfix')).toBeUndefined();
+    l.saveBaseline(baseline);
+    expect(l.getBaseline('bugfix')).toEqual(baseline);
+    expect(existsSync(join(dir.path, '.doki', 'baselines', 'bugfix.json'))).toBe(true);
+  });
+
   it('creates run artifact directories under .doki/runs', async () => {
     const l = await open();
     const id = newRunId(new Date('2026-12-16T08:00:00Z'));

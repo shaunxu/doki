@@ -10,3 +10,4 @@ export * from './agent.ts';
 export * from './run.ts';
 export * from './verdict.ts';
 export * from './project.ts';
+export * from './baseline.ts';

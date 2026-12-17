@@ -1,0 +1,75 @@
+import type { Aggregate, RegressReport, Scorecard } from '@doki/core';
+
+export const percent = (rate: number | null) => (rate === null ? '-' : `${Math.round(rate * 100)}%`);
+export const dollars = (usd: number | undefined) => (usd === undefined ? '-' : `$${usd < 0.1 ? usd.toFixed(4) : usd.toFixed(2)}`);
+
+export function duration(ms: number | undefined): string {
+  if (ms === undefined) return '-';
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s`;
+}
+
+const rule = '─'.repeat(60);
+const row = (label: string, value: string) => `${label.padEnd(14)}${value}`;
+
+function aggregateLines(a: Aggregate): string[] {
+  return [
+    row('Pass rate', `${percent(a.passRate)}  (${a.passedRuns}/${a.scoredRuns} scored runs${a.runs > a.scoredRuns ? `, ${a.runs - a.scoredRuns} void` : ''})`),
+    row('Stable tasks', `${a.stableTasks}/${a.tasks}  (passed every time)`),
+    row('Warnings', String(a.warnings)),
+    row('Avg cost', `${dollars(a.avgCostUsd)}/run`),
+    row('Avg time', duration(a.avgDurationMs)),
+  ];
+}
+
+export function formatScorecard(card: Scorecard): string[] {
+  return [
+    `Config: ${card.configId}    Suite: ${card.suite.name}@v${card.suite.version}`,
+    rule,
+    ...aggregateLines(card.overall),
+    ...(card.byType.length > 1
+      ? ['', 'By task type:', ...card.byType.map(({ type, score }) => `  ${type.padEnd(10)} ${percent(score.passRate).padStart(4)}  ${dollars(score.avgCostUsd)}/run  ${duration(score.avgDurationMs)}`)]
+      : []),
+    rule,
+  ];
+}
+
+function change(candidate: number | undefined | null, baseline: number | undefined | null, kind: 'points' | 'ratio'): string {
+  if (candidate === undefined || candidate === null || baseline === undefined || baseline === null) return '';
+  if (kind === 'points') {
+    const d = Math.round((candidate - baseline) * 100);
+    return d === 0 ? 'no change' : `${d > 0 ? '+' : ''}${d} pts`;
+  }
+  if (baseline === 0) return '';
+  const d = Math.round((candidate / baseline - 1) * 100);
+  return d === 0 ? 'no change' : `${d > 0 ? '+' : ''}${d}%`;
+}
+
+export function formatReport(report: RegressReport): string[] {
+  const { baseline: b, candidate: c } = report.overall;
+  const vs = (value: string, base: string, delta: string) => `${value}  (baseline ${base}${delta ? `, ${delta}` : ''})`;
+  const lines = [
+    `Config: ${report.candidate.configId}    Suite: ${report.baseline.suite.name}@v${report.baseline.suite.version}    Baseline: ${report.baseline.configId}`,
+    `Compared on ${report.comparedTasks.length} task(s) scored on both sides`,
+    rule,
+    row('Pass rate', vs(percent(c.passRate), percent(b.passRate), change(c.passRate, b.passRate, 'points'))),
+    row('Stable tasks', vs(`${c.stableTasks}/${c.tasks}`, `${b.stableTasks}/${b.tasks}`, '')),
+    row('Warnings', vs(String(c.warnings), String(b.warnings), '')),
+    row('Avg cost', vs(`${dollars(c.avgCostUsd)}/run`, dollars(b.avgCostUsd), change(c.avgCostUsd, b.avgCostUsd, 'ratio'))),
+    row('Avg time', vs(duration(c.avgDurationMs), duration(b.avgDurationMs), change(c.avgDurationMs, b.avgDurationMs, 'ratio'))),
+    row('Regressed', report.regressedTasks.join(', ') || '-'),
+    row('Improved', report.improvedTasks.join(', ') || '-'),
+  ];
+  if (report.byType.length > 1) {
+    lines.push('', 'By task type (pass rate, avg cost):');
+    for (const t of report.byType) {
+      lines.push(
+        `  ${t.type.padEnd(10)} ${percent(t.candidate.passRate).padStart(4)} vs ${percent(t.baseline.passRate).padStart(4)}   ${dollars(t.candidate.avgCostUsd)} vs ${dollars(t.baseline.avgCostUsd)}`,
+      );
+    }
+  }
+  lines.push(rule);
+  for (const check of report.checks) lines.push(`${check.ok ? '✓' : '✗'} ${check.detail}`);
+  lines.push(`Result: ${report.passed ? 'PASS' : 'FAIL'}`);
+  return lines;
+}

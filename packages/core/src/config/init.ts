@@ -7,7 +7,7 @@ import { DOKI_DIR } from '../ledger/paths.ts';
 import { findProjectConfig } from './load.ts';
 
 /** Local data that should stay out of git. `suites/` and `configs/` are left for the user to commit. */
-export const GITIGNORE_ENTRIES = ['.doki/runs/', '.doki/candidates.json', '.doki/draft.json'] as const;
+export const GITIGNORE_ENTRIES = ['.doki/runs/', '.doki/baselines/', '.doki/candidates.json', '.doki/draft.json'] as const;
 
 export interface InitOptions {
   /** Agent configs to put in a new config file, typically one per installed host. */
