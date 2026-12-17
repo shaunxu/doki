@@ -130,7 +130,7 @@ doki/
 | `timeout` | Agent 超时 |
 | `agent-error` | 宿主非 0 退出，或报告了失败（如达到轮次上限） |
 | `build-failed` | 构建命令失败，而标准答案能构建 |
-| `existing-tests-broken` | 回归命令（项目原有测试）失败，而标准答案能通过 |
+| `existing-tests-broken` | 回归命令（项目原有测试）失败，而标准答案能通过；只在验收测试通过时判断，因为回归命令通常也包含新测试 |
 
   构建或回归命令在标准答案上也失败时，不归咎于 Agent，只记警告（`build-fails-at-reference`、`regression-fails-at-reference`）。
 - **不计分**：标准答案预检失败，或 doki 自身没能完成 Run（`status: error`：检出、安装命令失败，或宿主无法启动）。

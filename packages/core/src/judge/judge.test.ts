@@ -55,6 +55,11 @@ describe('judgeRun: layer 1 gates', () => {
     expect(judged({ reference, build: ok, regression: ok }).outcome).toBe('passed');
   });
 
+  it('does not blame failing new tests on the existing ones', () => {
+    const reference = { acceptance: true, regression: true };
+    expect(judged({ reference, acceptance: bad, regression: bad }).failures).toEqual(['tests-failed']);
+  });
+
   it('only warns when the reference fails the same build or regression check', () => {
     const reference = { acceptance: true, build: false, regression: false };
     expect(judged({ reference, build: bad, regression: bad })).toEqual({
