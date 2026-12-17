@@ -43,6 +43,32 @@ describe('doki mine', () => {
     expect(fix.excluded.map((e: { reason: string }) => e.reason)).toEqual(['too-large']);
   });
 
+  it('verifies candidates when asked', async () => {
+    const err: string[] = [];
+    repo = await createTempRepo([
+      { message: 'chore: initial import', files: { 'src/add.cjs': 'module.exports = (a, b) => a - b;\n' } },
+      {
+        message: 'fix: add numbers correctly',
+        files: {
+          'src/add.cjs': 'module.exports = (a, b) => a + b;\n',
+          'test/add.test.cjs': "if (require('../src/add.cjs')(1, 2) !== 3) process.exit(1);\n",
+        },
+      },
+    ]);
+    const out: string[] = [];
+    await run(
+      ['node', 'doki', 'mine', '--min-lines', '1', '--verify', '--test-command', 'node {files}', '--repeat', '2'],
+      { io: { out: (l) => out.push(l), err: (l) => err.push(l), cwd: repo.path }, adapters: [fakeAdapter()] },
+    );
+    const text = out.join('\n');
+    expect(text).toContain('Verified 1 candidates: 1 accepted, 0 rejected');
+    expect(err.join('\n')).toMatch(/\[1\/1\] verifying [0-9a-f]{7}/);
+  });
+
+  it('requires a test command to verify', async () => {
+    await expect(mine(['--verify'])).rejects.toMatchObject({ exitCode: 2 });
+  });
+
   it('rejects invalid numbers', async () => {
     await expect(mine(['--max-lines', 'abc'])).rejects.toMatchObject({ code: 'commander.invalidArgument' });
   });

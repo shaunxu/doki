@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { createDoki, type Candidate, type MineThresholds } from '@doki/core';
+import { createDoki, type Candidate, type MineThresholds, type VerifyProgress, type VerifyResult } from '@doki/core';
 import type { CliContext } from '../context.ts';
 import { parseCount } from '../options.ts';
 
@@ -13,6 +13,11 @@ interface MineFlags {
   maxLines?: number;
   minFiles?: number;
   maxFiles?: number;
+  verify?: boolean;
+  testCommand?: string;
+  setup?: string;
+  repeat: number;
+  timeout: number;
 }
 
 const short = (sha: string) => sha.slice(0, 7);
@@ -33,6 +38,11 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
     .option('--max-lines <n>', 'maximum changed lines in source and tests (default 300)', parseCount)
     .option('--min-files <n>', 'minimum changed source and test files (default 1)', parseCount)
     .option('--max-files <n>', 'maximum changed source and test files (default 8)', parseCount)
+    .option('--verify', 'run the fail-to-pass check on each candidate (needs --test-command)')
+    .option('--test-command <cmd>', 'shell command that runs the tests; {files} expands to the test files')
+    .option('--setup <cmd>', 'shell command run in each worktree before testing, e.g. "pnpm install"')
+    .option('--repeat <n>', 'times the reference commit must pass', parseCount, 3)
+    .option('--timeout <seconds>', 'timeout per test run', parseCount, 600)
     .option('--all', 'also list excluded commits and why')
     .option('--json', 'print the full result as JSON')
     .action(async (opts: MineFlags) => {
@@ -42,6 +52,9 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
       if (opts.minFiles !== undefined) thresholds.minFiles = opts.minFiles;
       if (opts.maxFiles !== undefined) thresholds.maxFiles = opts.maxFiles;
 
+      if (opts.verify && !opts.testCommand) {
+        program.error('error: --verify needs --test-command', { exitCode: 2 });
+      }
       const doki = createDoki({ repo: opts.repo, adapters });
       const result = await doki.mine({
         since: opts.since,
@@ -49,12 +62,23 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
         thresholds,
       });
 
+      const kept = result.candidates.filter((c) => c.excluded.length === 0);
+      let verification: VerifyResult[] | undefined;
+      if (opts.verify && opts.testCommand) {
+        verification = await doki.verify(kept, {
+          testCommand: opts.testCommand,
+          ...(opts.setup ? { setupCommand: opts.setup } : {}),
+          repeat: opts.repeat,
+          timeoutMs: opts.timeout * 1000,
+          onProgress: (event) => reportProgress(io.err, event),
+        });
+      }
+
       if (opts.json) {
-        io.out(JSON.stringify(result, null, 2));
+        io.out(JSON.stringify(verification ? { ...result, verification } : result, null, 2));
         return;
       }
 
-      const kept = result.candidates.filter((c) => c.excluded.length === 0);
       const excluded = result.candidates.filter((c) => c.excluded.length > 0);
       io.out(`Scanned ${result.scanned} commits since ${opts.since}: ${kept.length} candidates, ${excluded.length} excluded`);
       if (kept.length > 0) {
@@ -79,5 +103,20 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
           io.out('Run with --all to list them.');
         }
       }
+
+      if (verification) {
+        const accepted = verification.filter((v) => v.accepted);
+        io.out('');
+        io.out(`Verified ${verification.length} candidates: ${accepted.length} accepted, ${verification.length - accepted.length} rejected`);
+        for (const v of verification) {
+          const status = v.accepted ? 'accepted' : `rejected  ${v.rejection?.reason}: ${v.rejection?.detail}`;
+          io.out(`  ${short(v.commit)}  ${status}`);
+        }
+      }
     });
+}
+
+function reportProgress(err: (line: string) => void, event: VerifyProgress): void {
+  if (event.type === 'start') err(`[${event.index + 1}/${event.total}] verifying ${short(event.commit)}`);
+  else if (event.type === 'attempt') err(`        ${event.phase}${event.phase === 'reference' ? ` run ${event.run}` : ''}`);
 }
