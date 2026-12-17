@@ -86,6 +86,7 @@ describe('runSuite', () => {
 
     expect(events.map((e) => e.type)).toEqual([
       'suite-start',
+      'reference-start', 'reference-end',
       'run-start', 'run-phase', 'run-phase', 'run-phase', 'run-end',
       'run-start', 'run-phase', 'run-phase', 'run-phase', 'run-end',
       'suite-end',
@@ -115,6 +116,51 @@ describe('runSuite', () => {
     expect(output).toContain('LOG:feat: add\n');
     expect(output).toContain('REF:ERR');
     expect(output).toContain('TAGS:\n');
+  });
+
+  it('judges every run and stores the verdict', async () => {
+    const { suite, ledger: l } = await setup();
+    const [good] = await runSuite(l, { suite, config, adapter: fixes, repeat: 1 });
+    expect(good).toMatchObject({ reference: { acceptance: true }, artifacts: { referenceLog: 'reference.log' } });
+    expect(good!.agentDurationMs).toBeGreaterThan(0);
+    expect(l.getVerdict(good!.id)).toMatchObject({ outcome: 'passed', failures: [], warnings: [] });
+    expect(await readFile(join(l.runDir(good!.id), 'reference.log'), 'utf8')).toContain('== acceptance tests: node test/add.test.cjs (exit 0)');
+
+    const [bad] = await runSuite(l, { suite, config, adapter: cheats, repeat: 1 });
+    expect(l.getVerdict(bad!.id)).toMatchObject({ outcome: 'failed', failures: ['tests-failed'] });
+  });
+
+  it('skips and voids a task whose reference solution fails here, without running the agent', async () => {
+    const { suite, ledger: l } = await setup();
+    const broken = { ...suite, version: 2, tasks: [{ ...suite.tasks[0]!, testCommand: 'node test/add.test.cjs && exit 3' }] };
+    l.saveSuite(broken);
+    const events: RunEvent[] = [];
+    const runs = await runSuite(l, { suite: broken, config, adapter: fixes, repeat: 2, onEvent: (e) => events.push(e) });
+    expect(runs.map((r) => r.status)).toEqual(['error', 'error']);
+    expect(runs[0]).toMatchObject({ reference: { acceptance: false }, error: expect.stringContaining('environment problem') });
+    expect(runs[0]!.agentDurationMs).toBeUndefined();
+    expect(await readFile(join(l.runDir(runs[0]!.id), 'agent-output.log'), 'utf8')).toBe('');
+    expect(runs.map((r) => l.getVerdict(r.id)?.outcome)).toEqual(['void', 'void']);
+    expect(events.find((e) => e.type === 'reference-end')).toMatchObject({ reference: { acceptance: false } });
+  });
+
+  it('runs the build and regression commands and blames the agent only when the reference passes them', async () => {
+    const { suite, ledger: l } = await setup();
+    // The regression command fails only when the agent left a marker file; the build fails everywhere.
+    const marks = scripted(`const fs = require('node:fs'); fs.writeFileSync('src/add.cjs', ${JSON.stringify(addV2)}); fs.writeFileSync('broke.txt', '');`);
+    const options = { suite, config, repeat: 1, buildCommand: 'exit 2', regressionCommand: 'test ! -e broke.txt' };
+    const [run] = await runSuite(l, { ...options, adapter: marks });
+    expect(run).toMatchObject({
+      reference: { acceptance: true, build: false, regression: true },
+      build: { exitCode: 2 },
+      regression: { exitCode: 1 },
+      artifacts: { buildLog: 'build.log', regressionLog: 'regression.log' },
+    });
+    expect(l.getVerdict(run!.id)).toMatchObject({
+      outcome: 'failed',
+      failures: ['existing-tests-broken'],
+      warnings: [{ code: 'build-fails-at-reference' }],
+    });
   });
 
   it('records the metrics the adapter reads from the agent output', async () => {
@@ -173,9 +219,10 @@ describe('runSuite', () => {
     const { suite, ledger: l } = await setup();
     const [ok] = await runSuite(l, { suite, config, adapter: fixes, repeat: 1, setupCommand: 'echo installing' });
     expect(await readFile(join(l.runDir(ok!.id), 'setup.log'), 'utf8')).toBe('installing\n');
-    const [bad] = await runSuite(l, { suite, config, adapter: fixes, repeat: 1, setupCommand: 'exit 4' });
+    const [bad] = await runSuite(l, { suite, config, adapter: fixes, repeat: 1, setupCommand: 'exit 4', checkReference: false });
     expect(bad).toMatchObject({ status: 'error', error: 'setup command exited with 4' });
     expect(bad!.acceptance).toBeUndefined();
+    expect(l.getVerdict(bad!.id)).toMatchObject({ outcome: 'void' });
   });
 
   it('can keep the worktree for inspection', async () => {

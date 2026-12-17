@@ -20,14 +20,33 @@ export interface RunArtifacts {
   diff: string;
   trace?: string;
   testLog?: string;
+  buildLog?: string;
+  regressionLog?: string;
+  /** Output of the reference check for this run's task. */
+  referenceLog?: string;
 }
 
-/** Outcome of the acceptance tests, run after the agent finished. Raw facts; the Verdict interprets them. */
+/** Outcome of a shell command run after the agent finished (tests, build). Raw facts; the Verdict interprets them. */
 export interface AcceptanceResult {
   /** null when the tests were killed (timeout or abort). */
   exitCode: number | null;
   timedOut: boolean;
   durationMs: number;
+}
+
+/** The same command outcome for the build and the existing-test checks. */
+export type CheckResult = AcceptanceResult;
+
+/**
+ * Whether the reference solution passes the same checks in this environment, checked once per task before
+ * the agent runs. A failing reference means an environment problem: the task is not scored.
+ */
+export interface ReferenceCheck {
+  acceptance: boolean;
+  /** Absent when no build command is configured. */
+  build?: boolean;
+  /** Absent when no regression command is configured. */
+  regression?: boolean;
 }
 
 /** Versions in effect when the run happened, so results stay comparable months later. */
@@ -52,7 +71,10 @@ export interface Run {
   status: RunStatus;
   exitCode?: number;
   startedAt: string;
+  /** Whole run: checkout, setup, agent and checks. */
   durationMs: number;
+  /** The agent process alone; absent when it never started. */
+  agentDurationMs?: number;
   /** Fields below are reported by the host and may be missing for some adapters. */
   tokens?: TokenUsage;
   costUsd?: number;
@@ -60,6 +82,12 @@ export interface Run {
   toolCalls?: number;
   /** Absent when the run stopped before the tests could run. */
   acceptance?: AcceptanceResult;
+  /** The build command, when configured. */
+  build?: CheckResult;
+  /** The project's existing tests (regression command), when configured. */
+  regression?: CheckResult;
+  /** How the reference solution fared in this environment; absent when the check was skipped. */
+  reference?: ReferenceCheck;
   /** What went wrong: why the run errored, or the failure the host reported. */
   error?: string;
   artifacts: RunArtifacts;
@@ -67,6 +95,8 @@ export interface Run {
 }
 
 const count = () => integer(0);
+const commandResult = () =>
+  object<AcceptanceResult>({ exitCode: anyOf(integer(), nullValue), timedOut: boolean(), durationMs: number({ min: 0 }) });
 
 export const validateRun = validator<Run>(
   object<Run>({
@@ -80,6 +110,7 @@ export const validateRun = validator<Run>(
     exitCode: optional(integer()),
     startedAt: isoDate(),
     durationMs: number({ min: 0 }),
+    agentDurationMs: optional(number({ min: 0 })),
     tokens: optional(
       object<TokenUsage>({
         input: count(),
@@ -91,14 +122,20 @@ export const validateRun = validator<Run>(
     costUsd: optional(number({ min: 0 })),
     turns: optional(count()),
     toolCalls: optional(count()),
-    acceptance: optional(
-      object<AcceptanceResult>({ exitCode: anyOf(integer(), nullValue), timedOut: boolean(), durationMs: number({ min: 0 }) }),
+    acceptance: optional(commandResult()),
+    build: optional(commandResult()),
+    regression: optional(commandResult()),
+    reference: optional(
+      object<ReferenceCheck>({ acceptance: boolean(), build: optional(boolean()), regression: optional(boolean()) }),
     ),
     error: optional(string()),
     artifacts: object<RunArtifacts>({
       diff: string({ nonEmpty: true }),
       trace: optional(string({ nonEmpty: true })),
       testLog: optional(string({ nonEmpty: true })),
+      buildLog: optional(string({ nonEmpty: true })),
+      regressionLog: optional(string({ nonEmpty: true })),
+      referenceLog: optional(string({ nonEmpty: true })),
     }),
     env: object<RunEnvironment>({
       doki: string({ nonEmpty: true }),

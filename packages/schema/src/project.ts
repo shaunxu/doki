@@ -17,6 +17,10 @@ export interface ProjectConfig {
   testCommand?: string;
   /** Shell command run in each fresh checkout before tests or the agent, e.g. `pnpm install`. */
   setupCommand?: string;
+  /** Shell command that builds the project; a run whose build fails is judged failed. */
+  buildCommand?: string;
+  /** Shell command that runs the project's existing tests; a run that breaks them is judged failed. */
+  regressionCommand?: string;
   /** Attempts per task for `doki run`. */
   repeat?: number;
   timeouts?: ProjectTimeouts;
@@ -30,6 +34,8 @@ export const validateProjectConfig = validator<ProjectConfig>(
   object<ProjectConfig>({
     testCommand: optional(string({ nonEmpty: true })),
     setupCommand: optional(string({ nonEmpty: true })),
+    buildCommand: optional(string({ nonEmpty: true })),
+    regressionCommand: optional(string({ nonEmpty: true })),
     repeat: optional(integer(1)),
     timeouts: optional(object<ProjectTimeouts>({ agent: optional(minutes()), test: optional(minutes()), setup: optional(minutes()) })),
     agents: optional(

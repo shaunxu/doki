@@ -7,6 +7,9 @@ import { verify, type VerifyOptions, type VerifyResult, type VerifyTarget } from
 import type { Candidate } from './mine/mine.ts';
 import type { Run } from '@doki/schema';
 import { startRun, type StartRunOptions } from './runner/service.ts';
+import { judgeStoredRuns } from './judge/service.ts';
+import type { RunFilter } from './ledger/ledger.ts';
+import type { Verdict } from '@doki/schema';
 import { initProject, type InitOptions, type InitResult } from './config/init.ts';
 import { loadProjectConfig, type LoadedProjectConfig } from './config/load.ts';
 import {
@@ -58,6 +61,8 @@ export interface Doki {
   listSuites(): ReturnType<typeof listSuites>;
   /** Runs a suite with one config, recording every run in the ledger. Emits progress through `onEvent`. */
   run(options: StartRunOptions): Promise<Run[]>;
+  /** Re-judges stored runs and overwrites their verdicts. */
+  judge(filter?: RunFilter): Verdict[];
 }
 
 /** The facade every surface uses. */
@@ -90,5 +95,6 @@ export function createDoki(options: DokiOptions): Doki {
     saveSuite: (name, options) => saveDraftAsSuite(repo, name, options),
     listSuites: () => listSuites(repo),
     run: (options) => startRun(repo, adapters, options),
+    judge: (filter) => judgeStoredRuns(repo, filter),
   };
 }

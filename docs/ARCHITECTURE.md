@@ -80,7 +80,7 @@ doki/
 | `verify/` | fail-to-pass 验证：在临时 worktree 中先确认原 commit 稳定通过，再确认父 commit + 新测试失败 | 已建 |
 | `suite/` | 题目集：分层挑选、题面草稿与泄露检查、手工录入、草稿校验、版本管理 | 已建 |
 | `runner/` | 调度运行：每次 Run 一个只含父 commit 历史的独立仓库（Agent 无法从 git 中看到答案），执行适配器给出的命令，Agent 结束后才放入验收测试 | 已建（Docker 隔离计划中） |
-| `judge/` | 四层评判标尺 | 计划中 |
+| `judge/` | 评判：第 1 层门槛与第 3 层指标（`judgeRun` 纯函数）；重新评判已记录的 Run | 已建 |
 | `analysis/` | 汇总、基线对比、达标判定、帕累托前沿 | 计划中 |
 | `events/` | 进度事件（`RunEvent`），供各界面显示实时进度 | 已建 |
 
@@ -99,6 +99,8 @@ doki/
 │  ├─ diff.patch                  Agent 的改动，不含之后放入的测试
 │  ├─ agent-output.log            宿主原始输出
 │  ├─ test.log                    验收测试输出
+│  ├─ build.log、regression.log   构建和回归命令输出（如有）
+│  ├─ reference.log               标准答案预检输出
 │  ├─ setup.log                   安装命令输出（如有）
 │  └─ worktree/                   仅在 --keep-worktrees 时保留
 ├─ candidates.json                mine --verify 通过验证的候选
@@ -113,6 +115,27 @@ doki/
 - **查询**：`listRuns` 扫描 `runs/*/run.json` 并在内存中过滤。没有 `run.json` 的目录是正在进行的 Run，会被跳过。本地评估的规模下扫描足够快；以后需要时再加可随时重建的索引缓存，文件仍是唯一的数据来源。
 - **哪些适合提交进仓库**：`suites/` 和 `configs/` 可以由用户选择提交，团队成员就能用同一份题目集评估、比较结果；`runs/`、`candidates.json`、`draft.json` 是本地数据，应加入 `.gitignore`（由 `doki init` 写入）。Doki 自己的开发仓库忽略整个 `.doki/`。
 - 建题过程中的中间文件也放在 `.doki/`：`candidates.json`（`mine --verify` 通过验证的候选）和 `draft.json`（待确认的题目集草稿，用户直接编辑题面）。
+
+### 评判
+
+每次 Run 结束后，runner 调用 `judgeRun(run)` 生成 Verdict 并存入账本。`judgeRun` 是纯函数，只依据 Run 中记录的事实；评判规则修改后，可用 `doki judge` 重新评判已有的 Run。
+
+- **标准答案预检**：每道题在运行 Agent 前，先在独立仓库里检出原 commit，执行安装命令、验收测试，以及配置了的构建和回归命令（`reference.log`）。验收测试不通过说明是环境问题：该题本次的 Run 不调用 Agent，直接记为 `error`，评判为 `void`（不计分）。可用 `--no-reference-check` 跳过，此时 Verdict 带 `reference-unchecked` 警告。
+- **结果**：`passed`、`failed`（`failures` 列出原因）、`void`（不计分，不进入通过率）。
+- **第 1 层门槛**，任一项不过即失败：
+
+| 原因 | 条件 |
+|---|---|
+| `tests-failed` | 验收测试未通过（含超时、未运行） |
+| `timeout` | Agent 超时 |
+| `agent-error` | 宿主非 0 退出，或报告了失败（如达到轮次上限） |
+| `build-failed` | 构建命令失败，而标准答案能构建 |
+| `existing-tests-broken` | 回归命令（项目原有测试）失败，而标准答案能通过 |
+
+  构建或回归命令在标准答案上也失败时，不归咎于 Agent，只记警告（`build-fails-at-reference`、`regression-fails-at-reference`）。
+- **不计分**：标准答案预检失败，或 doki 自身没能完成 Run（`status: error`：检出、安装命令失败，或宿主无法启动）。
+- **第 3 层指标**：Agent 耗时（`agentDurationMs`，不含安装和测试）、费用、token 总数（含缓存读写）、轮次、工具调用次数，只用于比较。
+- 第 2 层（改动质量）和 2a（作弊检测）尚未实现。验收测试在 Agent 结束后才放入并覆盖 Agent 对它们的修改，已防止最直接的作弊方式。
 
 ### 适配器
 
@@ -132,6 +155,8 @@ doki/
 export default {
   testCommand: "pnpm test {files}",       // {files} 展开为题目的测试文件
   setupCommand: "pnpm install --frozen-lockfile",
+  buildCommand: "pnpm build",             // 可选：构建失败判为失败
+  regressionCommand: "pnpm test",         // 可选：项目原有测试被改坏判为失败
   repeat: 3,                              // doki run 每题的次数
   timeouts: { agent: 30, test: 10, setup: 15 },   // 分钟
   agents: [{ id: "claude-code", adapter: "claude-code", model: "..." }],
@@ -155,7 +180,8 @@ export default {
 | `doki suite review` | 校验草稿，检查题面是否泄露答案；有错误时退出码为 1 |
 | `doki suite save <name>` | 把草稿固定为题目集的新版本；题目未变时不保存；有泄露警告时需要 `--force` |
 | `doki suite list` | 列出题目集的最新版本 |
-| `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义 |
+| `doki judge [--suite <name[@vN]>] [--config <id>]` | 用当前规则重新评判已记录的 Run，覆盖原 Verdict |
+| `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 及其 Verdict 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义 |
 
 题面确认采用“编辑文件”的方式：core 不读取输入，交互式确认以后可以由 TUI 或 Web 界面在同一套 API 上实现。
 
