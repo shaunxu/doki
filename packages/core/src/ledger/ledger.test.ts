@@ -1,11 +1,10 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentConfig, Run, Suite, Task, Verdict } from '@doki/schema';
 import { createTempDir, type TempDir } from '@doki/testkit';
 import { openLedger, type Ledger } from './ledger.ts';
-import { LATEST_VERSION, currentVersion, migrate } from './migrations.ts';
+import { LedgerFileError } from './files.ts';
 import { newRunId, runDir } from './paths.ts';
 
 const task: Task = {
@@ -54,29 +53,80 @@ describe('ledger', () => {
     return ledger;
   };
 
-  it('creates .doki/doki.db at the latest schema version and reopens idempotently', async () => {
+  it('stores everything as readable JSON files under .doki', async () => {
     const l = await open();
-    l.close();
-    ledger = openLedger(dir.path);
-    const db = new DatabaseSync(join(dir.path, '.doki', 'doki.db'));
-    expect(currentVersion(db)).toBe(LATEST_VERSION);
-    db.close();
+    l.saveSuite(suite);
+    const hash = l.saveConfig(config, '2026-12-17T09:00:00Z');
+    l.saveRun(makeRun('r1', hash));
+    l.saveVerdict({ runId: 'r1', passed: true, failures: [], warnings: [], metrics: { durationMs: 1000 } });
+
+    const json = (...p: string[]) => JSON.parse(readFileSync(join(dir.path, '.doki', ...p), 'utf8')) as Record<string, unknown>;
+    expect(json('suites', 'bugfix', 'v1.json')).toEqual({ schemaVersion: 1, ...suite });
+    expect(json('configs', 'cc.json')).toEqual({
+      schemaVersion: 1,
+      hash,
+      createdAt: '2026-12-17T09:00:00Z',
+      savedAt: '2026-12-17T09:00:00Z',
+      config,
+    });
+    expect(json('configs', 'cc', `${hash}.json`)).toEqual(json('configs', 'cc.json'));
+    expect(json('runs', 'r1', 'run.json')).toMatchObject({ schemaVersion: 1, id: 'r1' });
+    expect(json('runs', 'r1', 'verdict.json')).toMatchObject({ schemaVersion: 1, runId: 'r1', passed: true });
+    expect(readFileSync(join(dir.path, '.doki', 'suites', 'bugfix', 'v1.json'), 'utf8')).toMatch(/^\{\n  "schemaVersion": 1,\n/);
+    // Nothing else is written: no database, no leftover temp files.
+    expect(readdirSync(join(dir.path, '.doki')).sort()).toEqual(['configs', 'runs', 'suites']);
+    expect(readdirSync(join(dir.path, '.doki', 'suites', 'bugfix'))).toEqual(['v1.json']);
   });
 
-  it('applies only pending migrations and refuses newer databases', () => {
-    const db = new DatabaseSync(':memory:');
-    expect(migrate(db, ['CREATE TABLE a (x)'])).toBe(1);
-    expect(migrate(db, ['CREATE TABLE a (x)', 'CREATE TABLE b (y)'])).toBe(2);
-    expect(() => migrate(db, ['CREATE TABLE a (x)'])).toThrow(/newer than this doki supports/);
-    db.close();
+  it('reports the file and field of a hand-edited or corrupt file', async () => {
+    const l = await open();
+    l.saveSuite(suite);
+    const path = join(dir.path, '.doki', 'suites', 'bugfix', 'v1.json');
+    const data = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+
+    writeFileSync(path, JSON.stringify({ ...data, tasks: [{ ...task, difficulty: 'impossible' }] }));
+    expect(() => l.getSuite('bugfix')).toThrow(LedgerFileError);
+    expect(() => l.getSuite('bugfix')).toThrow(/suites\/bugfix\/v1\.json: tasks\[0\]\.difficulty/);
+
+    writeFileSync(path, '{ not json');
+    expect(() => l.getSuite('bugfix', 1)).toThrow(/v1\.json: not valid JSON/);
+
+    const { schemaVersion: _, ...unversioned } = data;
+    writeFileSync(path, JSON.stringify(unversioned));
+    expect(() => l.getSuite('bugfix')).toThrow(/missing or invalid "schemaVersion"/);
+
+    writeFileSync(path, JSON.stringify({ ...data, schemaVersion: 99 }));
+    expect(() => l.listSuites()).toThrow(/schemaVersion 99 is newer than this doki supports/);
+
+    writeFileSync(path, JSON.stringify({ ...data, version: 2 }));
+    expect(() => l.getSuite('bugfix', 1)).toThrow(/holds bugfix@v2, not bugfix@v1/);
   });
 
-  it('rolls back a failing migration', () => {
-    const db = new DatabaseSync(':memory:');
-    expect(() => migrate(db, ['CREATE TABLE a (x); SELECT * FROM missing'])).toThrow();
-    expect(currentVersion(db)).toBe(0);
-    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'a'").get()).toBeUndefined();
-    db.close();
+  it('rejects a config edited by hand without a new hash', async () => {
+    const l = await open();
+    l.saveConfig(config);
+    const path = join(dir.path, '.doki', 'configs', 'cc.json');
+    const data = JSON.parse(readFileSync(path, 'utf8')) as { config: AgentConfig };
+    writeFileSync(path, JSON.stringify({ ...data, config: { ...data.config, model: 'other' } }));
+    expect(() => l.getConfig('cc')).toThrow(/configs\/cc\.json: config was edited by hand/);
+    // Defining it again repairs the current version.
+    const hash = l.saveConfig({ ...config, model: 'other' });
+    expect(l.getConfig('cc')?.hash).toBe(hash);
+  });
+
+  it('ignores unrelated files and directories of runs in progress', async () => {
+    const l = await open();
+    l.saveSuite(suite);
+    await l.createRunDir('in-progress');
+    writeFileSync(join(dir.path, '.doki', 'suites', 'bugfix', 'notes.txt'), 'hi');
+    writeFileSync(join(dir.path, '.doki', 'suites', '.DS_Store'), '');
+    writeFileSync(join(dir.path, '.doki', 'runs', '.DS_Store'), '');
+    expect(l.listSuites()).toHaveLength(1);
+    expect(l.listRuns()).toEqual([]);
+    expect(l.getRun('in-progress')).toBeUndefined();
+    expect(l.getRun('../escape')).toBeUndefined();
+    expect(l.getSuite('bugfix')).toEqual(suite);
+    expect(l.getSuite('../bugfix')).toBeUndefined();
   });
 
   it('stores suites as immutable versions', async () => {
@@ -140,12 +190,12 @@ describe('ledger', () => {
     const l = await open();
     l.saveSuite(suite);
     const hash = l.saveConfig(config);
-    expect(() => l.saveRun(makeRun('r1', 'f'.repeat(64)))).toThrow(/FOREIGN KEY/);
-    expect(() => l.saveRun(makeRun('r1', hash, { suite: { name: 'bugfix', version: 9 } }))).toThrow(/FOREIGN KEY/);
+    expect(() => l.saveRun(makeRun('r1', 'f'.repeat(64)))).toThrow(/unknown config cc/);
+    expect(() => l.saveRun(makeRun('r1', hash, { suite: { name: 'bugfix', version: 9 } }))).toThrow(/unknown suite bugfix@v9/);
     l.saveRun(makeRun('r1', hash));
-    expect(() => l.saveRun(makeRun('r1', hash))).toThrow(/UNIQUE/);
+    expect(() => l.saveRun(makeRun('r1', hash))).toThrow(/run r1 already exists/);
     expect(() => l.saveVerdict({ runId: 'ghost', passed: true, failures: [], warnings: [], metrics: { durationMs: 0 } })).toThrow(
-      /FOREIGN KEY/,
+      /unknown run ghost/,
     );
   });
 

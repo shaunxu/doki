@@ -21,7 +21,7 @@ graph TD
 ```
 
 - **CLI、TUI、MCP** 运行在 Node 中，直接调用 core。
-- **Web、H5、桌面端**运行在浏览器环境，通过 client 访问本地服务 `doki serve`，由服务调用 core。core 需要执行 git、启动 Agent 进程、读写 SQLite，这些在浏览器里做不到。
+- **Web、H5、桌面端**运行在浏览器环境，通过 client 访问本地服务 `doki serve`，由服务调用 core。core 需要执行 git、启动 Agent 进程、读写本地文件，这些在浏览器里做不到。
 - **schema** 只包含类型和校验，不依赖 Node，前后端共用。
 - **适配器由界面层注入 core**：core 只认识 `AgentAdapter` 接口，不依赖任何具体宿主。CLI 把内置适配器传给 `createDoki({ adapters })`。
 
@@ -74,7 +74,7 @@ doki/
 | `git/` | git 操作 | 已建 |
 | `agents/` | 宿主检测 | 已建 |
 | `util/` | 通用工具：规范化 JSON、SHA-256、配置内容哈希 | 已建 |
-| `ledger/` | SQLite（`node:sqlite`）存储与迁移；`.doki/runs/<id>/` 产出目录 | 已建 |
+| `ledger/` | 账本：`.doki/` 下的 JSON 文件（题目集、配置、Run、Verdict）与 `.doki/runs/<id>/` 产出目录 | 已建 |
 | `config/` | 加载 `doki.config.ts` | 计划中 |
 | `mine/` | 从 git 历史筛选候选题：文件分类、筛选规则、任务类型和难度的初步判断 | 已建 |
 | `verify/` | fail-to-pass 验证：在临时 worktree 中先确认原 commit 稳定通过，再确认父 commit + 新测试失败 | 已建 |
@@ -86,10 +86,32 @@ doki/
 
 ### 账本
 
-- 位置：被评估仓库下的 `.doki/doki.db`，原始产出放在 `.doki/runs/<run-id>/`：`diff.patch`（Agent 的改动，不含之后放入的测试）、`agent-output.log`（宿主原始输出）、`test.log`（验收测试输出）、`setup.log`（如有安装命令）；`--keep-worktrees` 时还有 `worktree/`。
-- 迁移：`ledger/migrations.ts` 中的 `MIGRATIONS` 数组只能追加、不能修改已发布的条目；版本号记录在 `schema_version` 表。数据库版本比当前 doki 新时拒绝打开。
-- 表：`suites` + `suite_tasks`（题目集版本不可变）、`configs`（按 id + 内容哈希存储，配置修改后旧版本仍保留）、`runs`、`verdicts`。常用查询字段单独成列，完整对象以 JSON 存在 `data` 列。
-- 写入前用 `@doki/schema` 的校验函数校验；外键保证 Run 引用的题目集版本和配置哈希真实存在。
+账本是被评估仓库下 `.doki/` 里的普通 JSON 文件，不依赖数据库，可以直接用编辑器、`cat`、`jq` 查看，也能用 git diff 比较：
+
+```
+.doki/
+├─ suites/<name>/v<N>.json        题目集版本，保存后不可修改
+├─ configs/<id>.json              配置的当前版本
+├─ configs/<id>/<hash>.json       配置的所有版本（按内容哈希），配置修改后旧版本仍保留
+├─ runs/<run-id>/
+│  ├─ run.json                    Run 记录
+│  ├─ verdict.json                判定结果（重新判定时覆盖）
+│  ├─ diff.patch                  Agent 的改动，不含之后放入的测试
+│  ├─ agent-output.log            宿主原始输出
+│  ├─ test.log                    验收测试输出
+│  ├─ setup.log                   安装命令输出（如有）
+│  └─ worktree/                   仅在 --keep-worktrees 时保留
+├─ candidates.json                mine --verify 通过验证的候选
+└─ draft.json                     待确认的题目集草稿
+```
+
+- **格式版本**：每个文件都带 `"schemaVersion"` 字段（`ledger/files.ts` 的 `LEDGER_FORMAT_VERSION`）。改动文件格式时递增版本号，并在 `readRecord` 中加入旧版本的升级逻辑；文件版本比当前 doki 新时拒绝读取。
+- **不要手改已保存的内容**：题目集版本保存后不应修改，要改就用 `doki suite save` 生成新版本（目前只是约定，以后可加内容哈希校验）。配置文件读取时会重新计算哈希，手改后哈希不符会报错，需要重新定义配置。
+- **校验**：写入和读取都用 `@doki/schema` 的校验函数。用户手改出错时抛出 `LedgerFileError`，指出文件路径和字段。
+- **原子写入**：先写临时文件再 rename。题目集版本和 Run 用 `link` 创建，已存在时拒绝，不会被覆盖。
+- **引用约束**：保存 Run 时检查它引用的题目集版本和配置版本存在；保存 Verdict 时检查对应的 Run 存在。
+- **查询**：`listRuns` 扫描 `runs/*/run.json` 并在内存中过滤。没有 `run.json` 的目录是正在进行的 Run，会被跳过。本地评估的规模下扫描足够快；以后需要时再加可随时重建的索引缓存，文件仍是唯一的数据来源。
+- **哪些适合提交进仓库**：`suites/` 和 `configs/` 可以由用户选择提交，团队成员就能用同一份题目集评估、比较结果；`runs/`、`candidates.json`、`draft.json` 是本地数据，应加入 `.gitignore`（由 `doki init` 写入，见 #3）。Doki 自己的开发仓库忽略整个 `.doki/`。
 - 建题过程中的中间文件也放在 `.doki/`：`candidates.json`（`mine --verify` 通过验证的候选）和 `draft.json`（待确认的题目集草稿，用户直接编辑题面）。
 
 ### 建题流程（CLI）

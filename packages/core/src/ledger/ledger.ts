@@ -1,7 +1,6 @@
-import { mkdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { join, relative } from 'node:path';
 import {
   validateAgentConfig,
   validateRun,
@@ -10,13 +9,13 @@ import {
   type AgentConfig,
   type Run,
   type Suite,
-  type Task,
+  type ValidationIssue,
   type ValidationResult,
   type Verdict,
 } from '@doki/schema';
 import { hashConfig } from '../util/hash.ts';
-import { migrate } from './migrations.ts';
-import { DB_FILE, dokiDir, runDir } from './paths.ts';
+import { LedgerFileError, createRecord, describeIssues, isMissing, readRecord, writeRecord } from './files.ts';
+import { CONFIGS_DIR, RUN_FILE, RUNS_DIR, SUITES_DIR, VERDICT_FILE, dokiDir, runDir } from './paths.ts';
 
 export interface RunFilter {
   suite?: { name: string; version?: number };
@@ -30,7 +29,13 @@ export interface StoredConfig {
   createdAt: string;
 }
 
-/** The local ledger: SQLite for structured results, `.doki/runs/<id>/` for raw artifacts. */
+/**
+ * The local ledger: plain JSON files under `.doki/`, readable and diffable without any tool.
+ *
+ * - `suites/<name>/v<N>.json`: immutable suite versions
+ * - `configs/<id>.json`: the current version of a config; `configs/<id>/<hash>.json`: every version
+ * - `runs/<run-id>/run.json` and `verdict.json`, next to the run's raw artifacts
+ */
 export interface Ledger {
   readonly repo: string;
   /** Stores a new suite version. Throws if that name and version already exist: versions are immutable. */
@@ -39,12 +44,14 @@ export interface Ledger {
   getSuite(name: string, version?: number): Suite | undefined;
   /** Latest version of every suite, without tasks. */
   listSuites(): { name: string; version: number; createdAt: string; taskCount: number }[];
-  /** Stores a config under its content hash and returns the hash. Saving an existing version again marks it as the latest. */
+  /** Stores a config under its content hash and returns the hash. Saving an existing version again makes it current. */
   saveConfig(config: AgentConfig, savedAt?: string): string;
-  /** A specific config version, or the most recently saved one for `id`. */
+  /** A specific config version, or the current one for `id`. */
   getConfig(id: string, hash?: string): StoredConfig | undefined;
+  /** Stores a run record. Throws if the id exists or the suite version or config version it uses is unknown. */
   saveRun(run: Run): void;
   getRun(id: string): Run | undefined;
+  /** Runs matching `filter`, ordered by start time. */
   listRuns(filter?: RunFilter): Run[];
   /** Stores or replaces the verdict for a run (re-judging overwrites). */
   saveVerdict(verdict: Verdict): void;
@@ -53,168 +60,188 @@ export interface Ledger {
   runDir(runId: string): string;
   /** Creates the artifact directory for a run and returns its path. */
   createRunDir(runId: string): Promise<string>;
+  /** Releases the ledger. Files need no cleanup; kept so callers do not depend on the storage. */
   close(): void;
 }
 
 function assertValid<T>(kind: string, result: ValidationResult<T>): T {
   if (result.ok) return result.value;
-  const detail = result.issues.map((i) => `${i.path || '(root)'}: ${i.message}`).join('; ');
-  throw new Error(`invalid ${kind}: ${detail}`);
+  throw new Error(`invalid ${kind}: ${describeIssues(result)}`);
 }
 
-const parse = <T>(row: { data: string }): T => JSON.parse(row.data) as T;
+interface ConfigRecord {
+  hash: string;
+  createdAt: string;
+  savedAt: string;
+  config: AgentConfig;
+}
 
-/** Opens (creating if needed) the ledger of `repo` and brings it to the latest schema. */
-export function openLedger(repo: string): Ledger {
-  mkdirSync(dokiDir(repo), { recursive: true });
-  const db = new DatabaseSync(join(dokiDir(repo), DB_FILE));
-  db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T/;
+
+function validateConfigRecord(value: unknown): ValidationResult<ConfigRecord> {
+  const v = value as Record<string, unknown>;
+  const issues: ValidationIssue[] = [];
+  for (const key of Object.keys(v)) {
+    if (!['hash', 'createdAt', 'savedAt', 'config'].includes(key)) issues.push({ path: key, message: 'unknown field' });
+  }
+  if (typeof v.hash !== 'string' || !SHA256_PATTERN.test(v.hash)) {
+    issues.push({ path: 'hash', message: 'expected a lowercase hex SHA-256 digest' });
+  }
+  for (const key of ['createdAt', 'savedAt'] as const) {
+    if (typeof v[key] !== 'string' || !ISO_DATE.test(v[key])) issues.push({ path: key, message: 'expected an ISO 8601 date' });
+  }
+  const config = validateAgentConfig(v.config);
+  if (!config.ok) issues.push(...config.issues.map((i) => ({ ...i, path: i.path ? `config.${i.path}` : 'config' })));
+  if (issues.length) return { ok: false, issues };
+  return { ok: true, value: value as ConfigRecord };
+}
+
+const readDir = (dir: string): string[] => {
   try {
-    migrate(db);
+    return readdirSync(dir).sort();
   } catch (error) {
-    db.close();
+    if (isMissing(error)) return [];
     throw error;
   }
+};
 
-  const transaction = (fn: () => void) => {
-    db.exec('BEGIN');
+const VERSION_FILE = /^v([1-9][0-9]*)\.json$/;
+
+/** Opens the ledger of `repo`. Directories are created on first write. */
+export function openLedger(repo: string): Ledger {
+  const root = dokiDir(repo);
+  const suitesDir = join(root, SUITES_DIR);
+  const configsDir = join(root, CONFIGS_DIR);
+  const runsDir = join(root, RUNS_DIR);
+
+  const suiteFile = (name: string, version: number) => join(suitesDir, name, `v${version}.json`);
+  const versionsOf = (name: string): number[] =>
+    readDir(join(suitesDir, name))
+      .map((f) => VERSION_FILE.exec(f)?.[1])
+      .filter((v): v is string => v !== undefined)
+      .map(Number)
+      .sort((a, b) => a - b);
+
+  const readSuite = (name: string, version: number): Suite | undefined => {
+    const suite = readRecord(suiteFile(name, version), validateSuite, repo);
+    if (suite && (suite.name !== name || suite.version !== version)) {
+      throw new Error(`${suiteFile(name, version)}: holds ${suite.name}@v${suite.version}, not ${name}@v${version}`);
+    }
+    return suite;
+  };
+
+  const configVersionFile = (id: string, hash: string) => join(configsDir, id, `${hash}.json`);
+  const currentConfigFile = (id: string) => join(configsDir, `${id}.json`);
+  const toStored = (r: ConfigRecord): StoredConfig => ({ config: r.config, hash: r.hash, createdAt: r.createdAt });
+  const readConfig = (path: string, id: string): ConfigRecord | undefined => {
+    const record = readRecord(path, validateConfigRecord, repo);
+    if (!record) return undefined;
+    const shown = relative(repo, path);
+    if (record.config.id !== id) throw new LedgerFileError(shown, `holds config "${record.config.id}", not "${id}"`);
+    // Runs record the hash, so a config edited by hand must not keep claiming its old hash.
+    if (hashConfig(record.config) !== record.hash) {
+      throw new LedgerFileError(
+        shown,
+        'config was edited by hand and no longer matches its hash; define it again (doki run --config <id> --adapter ...)',
+      );
+    }
+    return record;
+  };
+
+  const readRun = (dir: string) => readRecord(join(dir, RUN_FILE), validateRun, repo);
+  const runDirOf = (id: string): string | undefined => {
     try {
-      fn();
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
+      return runDir(repo, id);
+    } catch {
+      return undefined;
     }
   };
 
-  const tasksOf = (name: string, version: number): Task[] =>
-    (
-      db
-        .prepare('SELECT data FROM suite_tasks WHERE suite_name = ? AND suite_version = ? ORDER BY position')
-        .all(name, version) as { data: string }[]
-    ).map((row) => parse<Task>(row));
+  // Names come from validated data (suite names, config ids) but may arrive from callers unvalidated on reads.
+  const safeName = (name: string) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) && !name.includes('..');
 
   return {
     repo,
 
     saveSuite(input) {
       const suite = assertValid('suite', validateSuite(input));
-      const exists = db.prepare('SELECT 1 FROM suites WHERE name = ? AND version = ?').get(suite.name, suite.version);
-      if (exists) throw new Error(`suite ${suite.name}@v${suite.version} already exists; save a new version instead`);
-      transaction(() => {
-        db.prepare('INSERT INTO suites (name, version, created_at) VALUES (?, ?, ?)').run(
-          suite.name,
-          suite.version,
-          suite.createdAt,
-        );
-        const insert = db.prepare(
-          'INSERT INTO suite_tasks (suite_name, suite_version, position, task_id, data) VALUES (?, ?, ?, ?, ?)',
-        );
-        suite.tasks.forEach((task, i) => insert.run(suite.name, suite.version, i, task.id, JSON.stringify(task)));
-      });
+      if (!createRecord(suiteFile(suite.name, suite.version), suite)) {
+        throw new Error(`suite ${suite.name}@v${suite.version} already exists; save a new version instead`);
+      }
     },
 
     getSuite(name, version) {
-      const row = (
-        version === undefined
-          ? db.prepare('SELECT name, version, created_at FROM suites WHERE name = ? ORDER BY version DESC LIMIT 1').get(name)
-          : db.prepare('SELECT name, version, created_at FROM suites WHERE name = ? AND version = ?').get(name, version)
-      ) as { name: string; version: number; created_at: string } | undefined;
-      if (!row) return undefined;
-      return { name: row.name, version: row.version, createdAt: row.created_at, tasks: tasksOf(row.name, row.version) };
+      if (!safeName(name)) return undefined;
+      const target = version ?? versionsOf(name).at(-1);
+      return target === undefined ? undefined : readSuite(name, target);
     },
 
     listSuites() {
-      const rows = db
-        .prepare(
-          `SELECT s.name, s.version, s.created_at,
-                  (SELECT COUNT(*) FROM suite_tasks t WHERE t.suite_name = s.name AND t.suite_version = s.version) AS task_count
-             FROM suites s
-            WHERE s.version = (SELECT MAX(version) FROM suites WHERE name = s.name)
-            ORDER BY s.name`,
-        )
-        .all() as { name: string; version: number; created_at: string; task_count: number }[];
-      return rows.map((r) => ({ name: r.name, version: r.version, createdAt: r.created_at, taskCount: r.task_count }));
+      return readDir(suitesDir).flatMap((name) => {
+        const latest = versionsOf(name).at(-1);
+        const suite = latest === undefined ? undefined : readSuite(name, latest);
+        return suite ? [{ name, version: suite.version, createdAt: suite.createdAt, taskCount: suite.tasks.length }] : [];
+      });
     },
 
     saveConfig(input, savedAt = new Date().toISOString()) {
       const config = assertValid('config', validateAgentConfig(input));
       const hash = hashConfig(config);
-      db.prepare(
-        `INSERT INTO configs (id, hash, data, created_at, saved_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (id, hash) DO UPDATE SET saved_at = excluded.saved_at`,
-      ).run(config.id, hash, JSON.stringify(config), savedAt, savedAt);
+      const existing = readConfig(configVersionFile(config.id, hash), config.id);
+      const record: ConfigRecord = { hash, createdAt: existing?.createdAt ?? savedAt, savedAt, config };
+      writeRecord(configVersionFile(config.id, hash), record);
+      writeRecord(currentConfigFile(config.id), record);
       return hash;
     },
 
     getConfig(id, hash) {
-      const row = (
-        hash === undefined
-          ? db.prepare('SELECT hash, data, created_at FROM configs WHERE id = ? ORDER BY saved_at DESC, rowid DESC LIMIT 1').get(id)
-          : db.prepare('SELECT hash, data, created_at FROM configs WHERE id = ? AND hash = ?').get(id, hash)
-      ) as { hash: string; data: string; created_at: string } | undefined;
-      return row ? { config: parse<AgentConfig>(row), hash: row.hash, createdAt: row.created_at } : undefined;
+      if (!safeName(id) || (hash !== undefined && !SHA256_PATTERN.test(hash))) return undefined;
+      const record = readConfig(hash === undefined ? currentConfigFile(id) : configVersionFile(id, hash), id);
+      return record ? toStored(record) : undefined;
     },
 
     saveRun(input) {
       const run = assertValid('run', validateRun(input));
-      db.prepare(
-        `INSERT INTO runs (id, task_id, suite_name, suite_version, config_id, config_hash, attempt, status, started_at, data)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        run.id,
-        run.taskId,
-        run.suite.name,
-        run.suite.version,
-        run.configId,
-        run.configHash,
-        run.attempt,
-        run.status,
-        run.startedAt,
-        JSON.stringify(run),
-      );
+      if (!readSuite(run.suite.name, run.suite.version)) {
+        throw new Error(`run ${run.id} uses unknown suite ${run.suite.name}@v${run.suite.version}`);
+      }
+      if (!safeName(run.configId) || !readConfig(configVersionFile(run.configId, run.configHash), run.configId)) {
+        throw new Error(`run ${run.id} uses unknown config ${run.configId} (${run.configHash.slice(0, 12)})`);
+      }
+      if (!createRecord(join(runDir(repo, run.id), RUN_FILE), run)) throw new Error(`run ${run.id} already exists`);
     },
 
     getRun(id) {
-      const row = db.prepare('SELECT data FROM runs WHERE id = ?').get(id) as { data: string } | undefined;
-      return row ? parse<Run>(row) : undefined;
+      const dir = runDirOf(id);
+      return dir === undefined ? undefined : readRun(dir);
     },
 
     listRuns(filter = {}) {
-      const where: string[] = [];
-      const params: (string | number)[] = [];
-      if (filter.suite) {
-        where.push('suite_name = ?');
-        params.push(filter.suite.name);
-        if (filter.suite.version !== undefined) {
-          where.push('suite_version = ?');
-          params.push(filter.suite.version);
-        }
+      const runs: Run[] = [];
+      for (const id of readDir(runsDir)) {
+        // Directories without run.json belong to runs still in progress.
+        const run = readRun(join(runsDir, id));
+        if (!run) continue;
+        if (filter.suite && run.suite.name !== filter.suite.name) continue;
+        if (filter.suite?.version !== undefined && run.suite.version !== filter.suite.version) continue;
+        if (filter.configId && run.configId !== filter.configId) continue;
+        if (filter.taskId && run.taskId !== filter.taskId) continue;
+        runs.push(run);
       }
-      if (filter.configId) {
-        where.push('config_id = ?');
-        params.push(filter.configId);
-      }
-      if (filter.taskId) {
-        where.push('task_id = ?');
-        params.push(filter.taskId);
-      }
-      const sql = `SELECT data FROM runs ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY started_at, rowid`;
-      return (db.prepare(sql).all(...params) as { data: string }[]).map((row) => parse<Run>(row));
+      return runs.sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id));
     },
 
     saveVerdict(input) {
       const verdict = assertValid('verdict', validateVerdict(input));
-      db.prepare('INSERT OR REPLACE INTO verdicts (run_id, passed, data) VALUES (?, ?, ?)').run(
-        verdict.runId,
-        verdict.passed ? 1 : 0,
-        JSON.stringify(verdict),
-      );
+      const dir = runDir(repo, verdict.runId);
+      if (!readRun(dir)) throw new Error(`verdict refers to unknown run ${verdict.runId}`);
+      writeRecord(join(dir, VERDICT_FILE), verdict);
     },
 
     getVerdict(runId) {
-      const row = db.prepare('SELECT data FROM verdicts WHERE run_id = ?').get(runId) as { data: string } | undefined;
-      return row ? parse<Verdict>(row) : undefined;
+      const dir = runDirOf(runId);
+      return dir === undefined ? undefined : readRecord(join(dir, VERDICT_FILE), validateVerdict, repo);
     },
 
     runDir: (runId) => runDir(repo, runId),
@@ -225,6 +252,6 @@ export function openLedger(repo: string): Ledger {
       return dir;
     },
 
-    close: () => db.close(),
+    close() {},
   };
 }
