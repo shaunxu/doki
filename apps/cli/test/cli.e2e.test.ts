@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -29,6 +30,21 @@ describe('doki CLI (e2e)', () => {
     const report = JSON.parse(stdout);
     expect(report.repo.isGitRepo).toBe(true);
     expect(report.agents.map((a: { id: string }) => a.id)).toEqual(['claude-code', 'opencode']);
+  });
+
+  it('initializes a repository and loads the generated TypeScript config', async () => {
+    repo = await createTempRepo([{ message: 'init', files: { 'package.json': '{"type":"module","scripts":{"test":"node --test"}}' } }]);
+    const { stdout } = await doki(['init'], repo.path);
+    expect(stdout).toContain('Created doki.config.ts');
+    expect(stdout).toContain('Created .gitignore');
+    // The generated config must load under plain Node (type stripping), as the real CLI does.
+    const loaded = await execFileAsync(
+      process.execPath,
+      ['--input-type=module', '-e', "const m = await import(process.argv[1]); console.log(JSON.stringify(m.default))", join(repo.path, 'doki.config.ts')],
+    );
+    expect(loaded.stderr).toBe('');
+    expect(JSON.parse(loaded.stdout)).toMatchObject({ testCommand: 'npm test -- {files}', setupCommand: 'npm install', repeat: 3 });
+    expect((await doki(['init'], repo.path)).stdout).toContain('Kept existing doki.config.ts');
   });
 
   // Opt-in: checks the real hosts are installed (`pnpm test:agents`). Never calls a model.

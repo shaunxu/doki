@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentAdapter } from '@doki/schema';
 import { openLedger } from '@doki/core';
@@ -57,6 +59,25 @@ describe('doki run', () => {
     const ledger = openLedger(repo!.path);
     try {
       expect(ledger.listRuns({ configId: 'fake-a' })).toHaveLength(3);
+    } finally {
+      ledger.close();
+    }
+  });
+
+  it('takes the config and defaults from doki.config', async () => {
+    await setup();
+    writeFileSync(
+      join(repo!.path, 'doki.config.json'),
+      JSON.stringify({ repeat: 1, timeouts: { agent: 5 }, agents: [{ id: 'from-config', adapter: 'fake', model: 'm1' }] }),
+    );
+    const result = await doki(['run', '--suite', 'math', '--config', 'from-config']);
+    expect(result.error).toBeUndefined();
+    expect(result.out).toContain('1 runs: 1 completed');
+    // A flag still wins over the file.
+    expect((await doki(['run', '--suite', 'math', '--config', 'from-config', '--repeat', '2'])).out).toContain('2 runs: 2 completed');
+    const ledger = openLedger(repo!.path);
+    try {
+      expect(ledger.getConfig('from-config')?.config).toEqual({ id: 'from-config', adapter: 'fake', model: 'm1' });
     } finally {
       ledger.close();
     }

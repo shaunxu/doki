@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { CORE_VERSION, createDoki } from '@doki/core';
 import type { AgentAdapter } from '@doki/schema';
 import { builtinAdapters } from './adapters.ts';
+import { registerInit } from './commands/init.ts';
 import { registerMine } from './commands/mine.ts';
 import { registerRun } from './commands/run.ts';
 import { registerSuite } from './commands/suite.ts';
@@ -58,6 +59,7 @@ export function createProgram(deps: CliDeps = {}): Command {
       }
     });
 
+  registerInit(program, { io, adapters });
   registerMine(program, { io, adapters });
   registerSuite(program, { io, adapters });
   registerRun(program, { io, adapters });

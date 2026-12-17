@@ -10,11 +10,11 @@ interface RunFlags {
   config: string;
   adapter?: string;
   model?: string;
-  repeat: number;
+  repeat?: number;
   task?: string[];
   setup?: string;
-  timeout: number;
-  testTimeout: number;
+  timeout?: number;
+  testTimeout?: number;
   keepWorktrees?: boolean;
 }
 
@@ -51,14 +51,14 @@ export function registerRun(program: Command, { io, adapters }: CliContext): voi
     .description('Run every task of a suite with one agent config and record the results')
     .option('-C, --repo <path>', 'repository', io.cwd)
     .requiredOption('--suite <name[@vN]>', 'suite to run (latest version unless @vN is given)')
-    .requiredOption('--config <id>', 'agent config id')
+    .requiredOption('--config <id>', 'agent config id from doki.config.ts (or one used before)')
     .option('--adapter <id>', `define the config inline with this host: ${adapters.map((a) => a.id).join(', ')}`)
     .option('--model <model>', 'model for an inline config')
-    .option('--repeat <n>', 'attempts per task', parsePositive, 3)
+    .option('--repeat <n>', 'attempts per task (default: doki.config, else 3)', parsePositive)
     .option('--task <id...>', 'only run these tasks')
-    .option('--setup <cmd>', 'shell command run in each worktree before the agent, e.g. "pnpm install"')
-    .option('--timeout <minutes>', 'agent time limit per run', parsePositive, 30)
-    .option('--test-timeout <minutes>', 'acceptance test time limit', parsePositive, 10)
+    .option('--setup <cmd>', 'shell command run in each checkout before the agent (default: doki.config)')
+    .option('--timeout <minutes>', 'agent time limit per run (default: doki.config, else 30)', parsePositive)
+    .option('--test-timeout <minutes>', 'acceptance test time limit (default: doki.config, else 10)', parsePositive)
     .option('--keep-worktrees', 'keep each run\'s worktree in .doki/runs/<id>/worktree')
     .action(async (opts: RunFlags) => {
       if (opts.model && !opts.adapter) program.error('error: --model needs --adapter to define the config', { exitCode: 2 });
@@ -72,11 +72,11 @@ export function registerRun(program: Command, { io, adapters }: CliContext): voi
           ...(version !== undefined ? { suiteVersion: version } : {}),
           configId: opts.config,
           ...(opts.adapter ? { define: { adapter: opts.adapter, ...(opts.model ? { model: opts.model } : {}) } } : {}),
-          repeat: opts.repeat,
+          ...(opts.repeat !== undefined ? { repeat: opts.repeat } : {}),
           ...(opts.task ? { taskIds: opts.task } : {}),
           ...(opts.setup ? { setupCommand: opts.setup } : {}),
-          agentTimeoutMs: opts.timeout * 60_000,
-          testTimeoutMs: opts.testTimeout * 60_000,
+          ...(opts.timeout !== undefined ? { agentTimeoutMs: opts.timeout * 60_000 } : {}),
+          ...(opts.testTimeout !== undefined ? { testTimeoutMs: opts.testTimeout * 60_000 } : {}),
           keepWorktrees: opts.keepWorktrees ?? false,
           signal: controller.signal,
           onEvent: reporter(io),

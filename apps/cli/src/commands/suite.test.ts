@@ -57,6 +57,23 @@ describe('doki suite', () => {
     expect((await doki(['suite', 'list'])).out).toMatch(/^math@v2 +1 tasks/);
   });
 
+  it('takes the test command from doki.config', async () => {
+    repo = await createTempRepo([
+      { message: 'chore: initial import', files: { 'src/add.cjs': addV1 } },
+      { message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } },
+    ]);
+    const head = await repo.git('rev-parse', 'HEAD');
+    const addArgs = ['suite', 'add', '--commit', head, '--prompt', 'Adding two numbers gives the wrong result.', '--test', 'test/add.test.cjs'];
+    expect((await doki(['mine', '--verify'])).error).toMatchObject({ exitCode: 2 });
+    expect((await doki(addArgs)).error).toMatchObject({ exitCode: 2 });
+
+    await writeFile(join(repo.path, 'doki.config.json'), JSON.stringify({ testCommand: 'node {files}' }));
+    expect((await doki(['mine', '--min-lines', '1', '--verify', '--repeat', '1'])).err).toContain('Saved 1 verified candidates');
+    expect((await doki(addArgs)).out).toMatch(/^Added /);
+    const draft = JSON.parse(await readFile(join(repo.path, '.doki', 'draft.json'), 'utf8'));
+    expect(draft.entries.at(-1).task.testCommand).toBe('node test/add.test.cjs');
+  });
+
   it('refuses leaking prompts and broken drafts', async () => {
     const r = await setup();
     await doki(['suite', 'draft']);

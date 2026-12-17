@@ -7,6 +7,8 @@ import { verify, type VerifyOptions, type VerifyResult, type VerifyTarget } from
 import type { Candidate } from './mine/mine.ts';
 import type { Run } from '@doki/schema';
 import { startRun, type StartRunOptions } from './runner/service.ts';
+import { initProject, type InitOptions, type InitResult } from './config/init.ts';
+import { loadProjectConfig, type LoadedProjectConfig } from './config/load.ts';
 import {
   addManualTask,
   createDraft,
@@ -35,6 +37,10 @@ export interface Doki {
   readonly adapters: readonly AgentAdapter[];
   repoInfo(): Promise<RepoInfo>;
   detectAgents(): Promise<AgentDetection[]>;
+  /** Creates `.doki/` and `doki.config.ts` and updates `.gitignore`. Never overwrites existing files. */
+  init(options?: InitOptions): Promise<InitResult>;
+  /** The validated `doki.config` of the repository, or undefined if there is none. */
+  projectConfig(): Promise<LoadedProjectConfig | undefined>;
   /** Scans git history for commits that could become tasks. Never runs code or calls a model. */
   mine(options?: MineOptions): Promise<MineResult>;
   /** Fail-to-pass check of each target in a throwaway worktree. Runs the configured test command; never calls a model. */
@@ -69,6 +75,8 @@ export function createDoki(options: DokiOptions): Doki {
     detectAgents() {
       return Promise.all(adapters.map((adapter) => detectAgent(adapter)));
     },
+    init: (options) => initProject(repo, options),
+    projectConfig: () => loadProjectConfig(repo),
     mine(options) {
       return mine(repo, options);
     },

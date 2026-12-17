@@ -17,7 +17,7 @@ interface MineFlags {
   testCommand?: string;
   setup?: string;
   repeat: number;
-  timeout: number;
+  timeout?: number;
 }
 
 const short = (sha: string) => sha.slice(0, 7);
@@ -38,11 +38,11 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
     .option('--max-lines <n>', 'maximum changed lines in source and tests (default 300)', parseCount)
     .option('--min-files <n>', 'minimum changed source and test files (default 1)', parseCount)
     .option('--max-files <n>', 'maximum changed source and test files (default 8)', parseCount)
-    .option('--verify', 'run the fail-to-pass check on each candidate (needs --test-command)')
-    .option('--test-command <cmd>', 'shell command that runs the tests; {files} expands to the test files')
-    .option('--setup <cmd>', 'shell command run in each worktree before testing, e.g. "pnpm install"')
+    .option('--verify', 'run the fail-to-pass check on each candidate (needs a test command)')
+    .option('--test-command <cmd>', 'shell command that runs the tests; {files} expands to the test files (default: doki.config)')
+    .option('--setup <cmd>', 'shell command run in each worktree before testing (default: doki.config)')
     .option('--repeat <n>', 'times the reference commit must pass', parsePositive, 3)
-    .option('--timeout <seconds>', 'timeout per test run', parsePositive, 600)
+    .option('--timeout <seconds>', 'timeout per test run (default: doki.config test timeout, else 600)', parsePositive)
     .option('--all', 'also list excluded commits and why')
     .option('--json', 'print the full result as JSON')
     .action(async (opts: MineFlags) => {
@@ -52,10 +52,14 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
       if (opts.minFiles !== undefined) thresholds.minFiles = opts.minFiles;
       if (opts.maxFiles !== undefined) thresholds.maxFiles = opts.maxFiles;
 
-      if (opts.verify && !opts.testCommand) {
-        program.error('error: --verify needs --test-command', { exitCode: 2 });
-      }
       const doki = createDoki({ repo: opts.repo, adapters });
+      const project = opts.verify ? (await doki.projectConfig())?.config : undefined;
+      const testCommand = opts.testCommand ?? project?.testCommand;
+      const setupCommand = opts.setup ?? project?.setupCommand;
+      const timeoutSeconds = opts.timeout ?? (project?.timeouts?.test !== undefined ? project.timeouts.test * 60 : 600);
+      if (opts.verify && !testCommand) {
+        program.error('error: --verify needs --test-command or testCommand in doki.config.ts', { exitCode: 2 });
+      }
       const result = await doki.mine({
         since: opts.since,
         ...(opts.until ? { until: opts.until } : {}),
@@ -64,12 +68,12 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
 
       const kept = result.candidates.filter((c) => c.excluded.length === 0);
       let verification: VerifyResult[] | undefined;
-      if (opts.verify && opts.testCommand) {
+      if (opts.verify && testCommand) {
         verification = await doki.verify(kept, {
-          testCommand: opts.testCommand,
-          ...(opts.setup ? { setupCommand: opts.setup } : {}),
+          testCommand,
+          ...(setupCommand ? { setupCommand } : {}),
           repeat: opts.repeat,
-          timeoutMs: opts.timeout * 1000,
+          timeoutMs: timeoutSeconds * 1000,
           onProgress: (event) => reportProgress(io.err, event),
         });
         const stored = await doki.storeVerified(kept, verification);
