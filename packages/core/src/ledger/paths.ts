@@ -3,8 +3,14 @@ import { join } from 'node:path';
 
 /** Everything doki keeps lives here, inside the repository under evaluation. */
 export const DOKI_DIR = '.doki';
-export const DB_FILE = 'doki.db';
+/** Suite versions: `suites/<name>/v<N>.json`. Worth committing so others can run the same suite. */
+export const SUITES_DIR = 'suites';
+/** Agent configs: `configs/<id>.json` (current) and `configs/<id>/<hash>.json` (every version). */
+export const CONFIGS_DIR = 'configs';
+/** One directory per run with its record, verdict and raw artifacts. Local only. */
 export const RUNS_DIR = 'runs';
+export const RUN_FILE = 'run.json';
+export const VERDICT_FILE = 'verdict.json';
 /** Verified candidates from the last `mine --verify`. */
 export const CANDIDATES_FILE = 'candidates.json';
 /** The suite being drafted, edited by hand between `suite draft` and `suite save`. */
