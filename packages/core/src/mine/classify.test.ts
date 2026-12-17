@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { classifyFile, guessDifficulty, guessTaskType, hasUsableDescription } from './classify.ts';
+import {
+  classifyFile,
+  guessDifficulty,
+  guessTaskType,
+  hasUsableDescription,
+  isDependencySubject,
+  isFormattingSubject,
+} from './classify.ts';
 
 describe('classify', () => {
   it.each([
@@ -32,6 +39,21 @@ describe('classify', () => {
     expect(guessTaskType('Crash when username has spaces')).toBe('bugfix');
     expect(guessTaskType('Implement CSV export')).toBe('feature');
     expect(guessTaskType('Tweak things')).toBe('other');
+  });
+
+  it('detects formatting and dependency commits without flagging ordinary ones', () => {
+    for (const s of ['style: reformat', 'Reformat with black', 'chore: run prettier', 'fix lint errors']) {
+      expect(isFormattingSubject(s)).toBe(true);
+    }
+    for (const s of ['fix: date formatting in reports', 'feat: add prettier output for the report']) {
+      expect(isFormattingSubject(s)).toBe(false);
+    }
+    for (const s of ['chore(deps): bump vitest', 'build(deps-dev): bump typescript', 'Bump lodash from 4.1 to 4.2', 'Upgrade dependencies']) {
+      expect(isDependencySubject(s)).toBe(true);
+    }
+    for (const s of ['fix: update version check logic', 'feat: upgrade the user flow']) {
+      expect(isDependencySubject(s)).toBe(false);
+    }
   });
 
   it('grades difficulty by size', () => {

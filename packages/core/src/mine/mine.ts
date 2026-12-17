@@ -5,8 +5,8 @@ import {
   guessDifficulty,
   guessTaskType,
   hasUsableDescription,
-  isDependencyMessage,
-  isFormattingMessage,
+  isDependencySubject,
+  isFormattingSubject,
   type FileKind,
 } from './classify.ts';
 
@@ -114,13 +114,12 @@ export function evaluate(
   const lines = graded.reduce((sum, f) => sum + f.added + f.removed, 0);
   const fileCount = graded.length;
   const has = (kind: FileKind) => commit.files.some((f) => f.kind === kind);
-  const message = `${commit.subject}\n${commit.body}`;
   const excluded: Candidate['excluded'] = [];
   const exclude = (reason: ExclusionReason, detail: string) => excluded.push({ reason, detail });
 
   if (!commit.parent) exclude('root-commit', 'the first commit has no parent to start from');
-  if (isFormattingMessage(message)) exclude('formatting', 'message describes a formatting or lint-only change');
-  if (has('dependency') || isDependencyMessage(commit.subject)) exclude('dependency-update', 'changes dependencies or lockfiles');
+  if (isFormattingSubject(commit.subject)) exclude('formatting', 'message describes a formatting or lint-only change');
+  if (has('dependency') || isDependencySubject(commit.subject)) exclude('dependency-update', 'changes dependencies or lockfiles');
   if (commit.files.length > 0 && commit.files.every((f) => f.kind === 'docs')) exclude('docs-only', 'only documentation changed');
   if (!has('source') && has('generated')) exclude('generated-only', 'only generated files changed besides tests');
   if (!has('test')) exclude('no-tests', 'no test files changed, so nothing can grade the run');

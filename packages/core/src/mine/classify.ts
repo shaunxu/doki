@@ -45,12 +45,14 @@ export function classifyFile(path: string): Exclude<FileKind, 'binary'> {
   return 'source';
 }
 
-const FORMATTING_MESSAGE = /^style(\(.+\))?!?:|\b(reformat|re-format|prettier|formatting|format code|lint fix|fix lint|whitespace)\b/i;
-const DEPENDENCY_MESSAGE = /^(build|chore)\(deps(-dev)?\)!?:|\b(bump|upgrade|update)\b.*\b(dependenc(y|ies)|deps|version)\b|^bump /i;
+const FORMATTING_SUBJECT =
+  /^(style(\(.+\))?!?:|(chore(\(.+\))?!?:\s*)?(re-?format|run prettier|apply prettier|prettier|format code|fix lint|lint fix|fix whitespace)\b)/i;
+const DEPENDENCY_SUBJECT = /^(build|chore)\(deps(-dev)?\)!?:|^bump |\b(bump|upgrade|update)\b.*\b(dependenc(y|ies)|deps)\b/i;
 const GENERIC_SUBJECTS = new Set(['fix', 'fixes', 'fix bug', 'bug fix', 'bugfix', 'update', 'updates', 'wip', 'changes', 'misc', 'tmp', 'test', 'tests', 'cleanup']);
 
-export const isFormattingMessage = (message: string): boolean => FORMATTING_MESSAGE.test(message);
-export const isDependencyMessage = (message: string): boolean => DEPENDENCY_MESSAGE.test(message);
+/** Only the subject is checked: bodies often mention formatting or versions in passing. */
+export const isFormattingSubject = (subject: string): boolean => FORMATTING_SUBJECT.test(subject.trim());
+export const isDependencySubject = (subject: string): boolean => DEPENDENCY_SUBJECT.test(subject.trim());
 
 /** A message is usable as a prompt draft if it says more than a generic one-liner. */
 export function hasUsableDescription(subject: string, body: string): boolean {
