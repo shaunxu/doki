@@ -16,6 +16,7 @@ const run: Run = {
   costUsd: 0.21,
   turns: 14,
   toolCalls: 22,
+  acceptance: { exitCode: 0, timedOut: false, durationMs: 4_000 },
   artifacts: { diff: 'diff.patch', trace: 'trace.jsonl', testLog: 'test.log' },
   env: { doki: '0.1.0', hostVersion: '2.3.0', node: '24.4.0', platform: 'linux-x64' },
 };
@@ -42,6 +43,14 @@ describe('run', () => {
     if (!result.ok) {
       expect(result.issues.map((i) => i.path)).toEqual(['attempt', 'status', 'tokens.input', 'costUsd']);
     }
+  });
+
+  it('accepts killed tests and error details', () => {
+    expect(validateRun({ ...run, acceptance: { exitCode: null, timedOut: true, durationMs: 1 } }).ok).toBe(true);
+    expect(validateRun({ ...run, status: 'error', error: 'spawn claude ENOENT' }).ok).toBe(true);
+    const bad = validateRun({ ...run, acceptance: { exitCode: 'x', timedOut: false, durationMs: 1 } });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.issues.map((i) => i.path)).toEqual(['acceptance.exitCode']);
   });
 
   it('requires a diff artifact and environment versions', () => {

@@ -1,0 +1,169 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { AgentAdapter, AgentConfig, Suite, Task } from '@doki/schema';
+import { createTempRepo, fakeAdapter, type TempRepo } from '@doki/testkit';
+import type { RunEvent } from '../events/events.ts';
+import { openLedger, type Ledger } from '../ledger/ledger.ts';
+import { runSuite } from './runner.ts';
+
+const addV1 = 'module.exports = (a, b) => a - b;\n';
+const addV2 = 'module.exports = (a, b) => a + b;\n';
+const addTest = "if (require('../src/add.cjs')(1, 2) !== 3) { console.error('wrong sum'); process.exit(1); }\n";
+
+/** A fake host that runs a node script in the worktree instead of a model. */
+const scripted = (script: string, overrides: Partial<AgentAdapter> = {}): AgentAdapter =>
+  fakeAdapter({
+    buildInvocation: ({ prompt, cwd }) => ({ command: process.execPath, args: ['-e', script, prompt], cwd }),
+    ...overrides,
+  });
+const fixes = scripted(`require('node:fs').writeFileSync('src/add.cjs', ${JSON.stringify(addV2)}); console.log('fixed: ' + process.argv[1]);`);
+// Rewrites the test to always pass and changes nothing else: the real tests must still be used.
+const cheats = scripted(`require('node:fs').writeFileSync('test/add.test.cjs', 'process.exit(0)');`);
+
+const config: AgentConfig = { id: 'fake-default', adapter: 'fake' };
+
+describe('runSuite', () => {
+  let repo: TempRepo | undefined;
+  let ledger: Ledger | undefined;
+  afterEach(async () => {
+    ledger?.close();
+    ledger = undefined;
+    await repo?.cleanup();
+  });
+
+  async function setup() {
+    repo = await createTempRepo([
+      { message: 'feat: add', files: { 'src/add.cjs': addV1, 'test/add.test.cjs': "process.exit(0)\n" } },
+    ]);
+    const base = await repo.git('rev-parse', 'HEAD');
+    const reference = await repo.commit({ message: 'fix: add numbers', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } });
+    await repo.git('reset', '-q', '--hard', base); // the repo is back at the base; the reference stays reachable
+    await repo.git('tag', 'reference', reference);
+    const task: Task = {
+      id: 'fix-add',
+      baseCommit: base,
+      referenceCommit: reference,
+      prompt: 'Adding two numbers gives the wrong result. Make addition correct.',
+      type: 'bugfix',
+      difficulty: 'easy',
+      testFiles: ['test/add.test.cjs'],
+      testCommand: 'node test/add.test.cjs',
+    };
+    const suite: Suite = { name: 'math', version: 1, createdAt: '2026-12-17T00:00:00Z', tasks: [task] };
+    ledger = openLedger(repo.path);
+    ledger.saveSuite(suite);
+    return { suite, ledger, repo };
+  }
+
+  it('runs a task end to end and records everything', async () => {
+    const { suite, ledger: l, repo: r } = await setup();
+    const events: RunEvent[] = [];
+    const runs = await runSuite(l, { suite, config, adapter: fixes, repeat: 2, onEvent: (e) => events.push(e) });
+
+    expect(runs).toHaveLength(2);
+    expect(runs.map((x) => x.attempt)).toEqual([1, 2]);
+    const run = runs[0]!;
+    expect(run).toMatchObject({
+      taskId: 'fix-add',
+      suite: { name: 'math', version: 1 },
+      configId: 'fake-default',
+      status: 'completed',
+      exitCode: 0,
+      acceptance: { exitCode: 0, timedOut: false },
+      artifacts: { diff: 'diff.patch', trace: 'agent-output.log', testLog: 'test.log' },
+      env: { node: process.version },
+    });
+    expect(l.getRun(run.id)).toEqual(run);
+    expect(l.getConfig('fake-default')?.hash).toBe(run.configHash);
+
+    const dir = l.runDir(run.id);
+    expect(await readFile(join(dir, 'diff.patch'), 'utf8')).toContain('+module.exports = (a, b) => a + b;');
+    expect(await readFile(join(dir, 'agent-output.log'), 'utf8')).toContain('fixed: Adding two numbers');
+    expect(existsSync(join(dir, 'test.log'))).toBe(true);
+    expect((await r.git('worktree', 'list')).split('\n')).toHaveLength(1);
+
+    expect(events.map((e) => e.type)).toEqual([
+      'suite-start',
+      'run-start', 'run-phase', 'run-phase', 'run-phase', 'run-end',
+      'run-start', 'run-phase', 'run-phase', 'run-phase', 'run-end',
+      'suite-end',
+    ]);
+  });
+
+  it('adds the acceptance tests only after the agent, overriding its edits to them', async () => {
+    const { suite, ledger: l } = await setup();
+    const [run] = await runSuite(l, { suite, config, adapter: cheats, repeat: 1 });
+    expect(run).toMatchObject({ status: 'completed', acceptance: { exitCode: 1 } });
+    expect(await readFile(join(l.runDir(run!.id), 'diff.patch'), 'utf8')).toContain('test/add.test.cjs');
+    expect(await readFile(join(l.runDir(run!.id), 'test.log'), 'utf8')).toContain('wrong sum');
+  });
+
+  it('gives the agent no way to see the reference solution in git', async () => {
+    const { suite, ledger: l } = await setup();
+    const reference = suite.tasks[0]!.referenceCommit;
+    const probe = scripted(`
+      const { execFileSync } = require('node:child_process');
+      const run = (...args) => { try { return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return 'ERR'; } };
+      console.log('LOG:' + run('log', '--all', '--format=%s').trim().split('\\n').join('|'));
+      console.log('REF:' + run('cat-file', '-t', '${reference}').trim());
+      console.log('TAGS:' + run('tag').trim());
+    `);
+    const [run] = await runSuite(l, { suite, config, adapter: probe, repeat: 1 });
+    const output = await readFile(join(l.runDir(run!.id), 'agent-output.log'), 'utf8');
+    expect(output).toContain('LOG:feat: add\n');
+    expect(output).toContain('REF:ERR');
+    expect(output).toContain('TAGS:\n');
+  });
+
+  it('records failing, hanging and missing agents without stopping', async () => {
+    const { suite, ledger: l } = await setup();
+    const failing = scripted('process.exit(3)');
+    expect((await runSuite(l, { suite, config, adapter: failing, repeat: 1 }))[0]).toMatchObject({ status: 'failed', exitCode: 3 });
+
+    const hanging = scripted('setTimeout(() => {}, 10_000)');
+    const [hung] = await runSuite(l, { suite, config, adapter: hanging, repeat: 1, agentTimeoutMs: 300 });
+    expect(hung).toMatchObject({ status: 'timeout', acceptance: { exitCode: 1 } });
+    expect(hung!.exitCode).toBeUndefined();
+
+    const missing = fakeAdapter({ buildInvocation: ({ cwd }) => ({ command: 'doki-no-such-agent', args: [], cwd }) });
+    const runs = await runSuite(l, { suite, config, adapter: missing, repeat: 2 });
+    expect(runs.map((x) => x.status)).toEqual(['error', 'error']);
+    expect(runs[0]!.error).toMatch(/cannot start doki-no-such-agent/);
+    expect(l.listRuns()).toHaveLength(4);
+  });
+
+  it('runs the setup command first and reports when it fails', async () => {
+    const { suite, ledger: l } = await setup();
+    const [ok] = await runSuite(l, { suite, config, adapter: fixes, repeat: 1, setupCommand: 'echo installing' });
+    expect(await readFile(join(l.runDir(ok!.id), 'setup.log'), 'utf8')).toBe('installing\n');
+    const [bad] = await runSuite(l, { suite, config, adapter: fixes, repeat: 1, setupCommand: 'exit 4' });
+    expect(bad).toMatchObject({ status: 'error', error: 'setup command exited with 4' });
+    expect(bad!.acceptance).toBeUndefined();
+  });
+
+  it('can keep the worktree for inspection', async () => {
+    const { suite, ledger: l } = await setup();
+    const [run] = await runSuite(l, { suite, config, adapter: fixes, repeat: 1, keepWorktrees: true });
+    const kept = join(l.runDir(run!.id), 'worktree');
+    expect(await readFile(join(kept, 'src/add.cjs'), 'utf8')).toBe(addV2);
+  });
+
+  it('validates its options', async () => {
+    const { suite, ledger: l } = await setup();
+    await expect(runSuite(l, { suite, config, adapter: fixes, repeat: 0 })).rejects.toThrow(RangeError);
+    await expect(runSuite(l, { suite, config: { ...config, adapter: 'other' }, adapter: fixes })).rejects.toThrow(/uses adapter "other"/);
+    await expect(runSuite(l, { suite, config, adapter: fixes, taskIds: ['nope'] })).rejects.toThrow(/unknown task id/);
+  });
+
+  it('stops when aborted', async () => {
+    const { suite, ledger: l } = await setup();
+    const controller = new AbortController();
+    const hanging = scripted('setTimeout(() => {}, 10_000)');
+    setTimeout(() => controller.abort(new Error('interrupted')), 300);
+    await expect(runSuite(l, { suite, config, adapter: hanging, repeat: 3, signal: controller.signal })).rejects.toThrow('interrupted');
+    expect(l.listRuns()).toHaveLength(0);
+    expect(readdirSync(join(repo!.path, '.doki', 'runs'))).toEqual([]);
+  });
+});

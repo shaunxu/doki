@@ -1,0 +1,77 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { AgentAdapter } from '@doki/schema';
+import { openLedger } from '@doki/core';
+import { createTempRepo, fakeAdapter, type TempRepo } from '@doki/testkit';
+import { run } from '../program.ts';
+import { parseSuiteRef } from './run.ts';
+
+const addV1 = 'module.exports = (a, b) => a - b;\n';
+const addV2 = 'module.exports = (a, b) => a + b;\n';
+const addTest = "if (require('../src/add.cjs')(1, 2) !== 3) process.exit(1);\n";
+const fixes: AgentAdapter = fakeAdapter({
+  buildInvocation: ({ cwd }) => ({
+    command: process.execPath,
+    args: ['-e', `require('node:fs').writeFileSync('src/add.cjs', ${JSON.stringify(addV2)})`],
+    cwd,
+  }),
+});
+
+describe('doki run', () => {
+  let repo: TempRepo | undefined;
+  afterEach(() => repo?.cleanup());
+
+  async function doki(args: string[]) {
+    const out: string[] = [];
+    const err: string[] = [];
+    let error: unknown;
+    try {
+      await run(['node', 'doki', ...args], { io: { out: (l) => out.push(l), err: (l) => err.push(l), cwd: repo!.path }, adapters: [fixes] });
+    } catch (e) {
+      error = e;
+    }
+    return { out: out.join('\n'), err: err.join('\n'), error };
+  }
+
+  async function setup() {
+    repo = await createTempRepo([
+      { message: 'chore: initial import', files: { 'src/add.cjs': addV1 } },
+      { message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } },
+    ]);
+    await doki(['mine', '--min-lines', '1', '--verify', '--test-command', 'node {files}', '--repeat', '1']);
+    await doki(['suite', 'draft']);
+    await doki(['suite', 'save', 'math']);
+  }
+
+  it('runs a suite with an inline config and reports progress', async () => {
+    await setup();
+    const result = await doki(['run', '--suite', 'math', '--config', 'fake-a', '--adapter', 'fake', '--repeat', '2']);
+    expect(result.error).toBeUndefined();
+    expect(result.out).toContain('Running math@v1 with fake-a: 2 runs');
+    expect(result.out).toMatch(/\[2\/2\] add-numbers-correctly-[0-9a-f]{7} #2 {2}completed tests passed/);
+    expect(result.out).toContain('2 runs: 2 completed; acceptance tests passed in 2');
+    expect(result.err).toContain('        agent');
+
+    // The config is now in the ledger and can be reused by id.
+    const again = await doki(['run', '--suite', 'math@v1', '--config', 'fake-a', '--repeat', '1']);
+    expect(again.out).toContain('1 runs: 1 completed');
+    const ledger = openLedger(repo!.path);
+    try {
+      expect(ledger.listRuns({ configId: 'fake-a' })).toHaveLength(3);
+    } finally {
+      ledger.close();
+    }
+  });
+
+  it('explains unknown suites, configs and adapters', async () => {
+    await setup();
+    expect(String((await doki(['run', '--suite', 'nope', '--config', 'x', '--adapter', 'fake'])).error)).toMatch(/unknown suite "nope"/);
+    expect(String((await doki(['run', '--suite', 'math', '--config', 'x'])).error)).toMatch(/unknown config "x"/);
+    expect(String((await doki(['run', '--suite', 'math', '--config', 'x', '--adapter', 'claude-code'])).error)).toMatch(/no adapter "claude-code"/);
+    expect((await doki(['run', '--suite', 'math', '--config', 'x', '--model', 'm'])).error).toMatchObject({ exitCode: 2 });
+  });
+
+  it('parses suite references', () => {
+    expect(parseSuiteRef('math')).toEqual({ name: 'math' });
+    expect(parseSuiteRef('math@v12')).toEqual({ name: 'math', version: 12 });
+  });
+});

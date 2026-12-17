@@ -1,5 +1,8 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fillTestCommand, runShell, shellQuote } from './process.ts';
+import { createTempDir } from '@doki/testkit';
+import { fillTestCommand, runCommand, runShell, shellQuote } from './process.ts';
 
 describe('runShell', () => {
   it('captures exit code and output', async () => {
@@ -21,6 +24,26 @@ describe('runShell', () => {
     const result = await runShell('sleep 5', { cwd: '.', signal: controller.signal });
     expect(result.exitCode).toBeNull();
     expect(result.timedOut).toBe(false);
+  });
+
+  it('runs executables without a shell and saves the full output', async () => {
+    const dir = await createTempDir();
+    try {
+      const outputFile = join(dir.path, 'out.log');
+      const result = await runCommand(process.execPath, ['-e', 'console.log(process.argv[1])', '$HOME; echo hi'], {
+        cwd: dir.path,
+        outputFile,
+        maxOutput: 5,
+      });
+      expect(result.exitCode).toBe(0);
+      expect(await readFile(outputFile, 'utf8')).toBe('$HOME; echo hi\n');
+    } finally {
+      await dir.cleanup();
+    }
+  });
+
+  it('rejects when the executable is missing', async () => {
+    await expect(runCommand('doki-no-such-binary', [], { cwd: '.' })).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('keeps only the tail of long output', async () => {

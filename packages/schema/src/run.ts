@@ -1,4 +1,8 @@
-import { integer, isoDate, number, object, oneOf, optional, sha256, string, validator } from './validate.ts';
+import { anyOf, boolean, integer, isoDate, number, object, oneOf, optional, sha256, string, validator, type Check } from './validate.ts';
+
+const nullValue: Check = (value, path, issues) => {
+  if (value !== null) issues.push({ path, message: 'expected null' });
+};
 
 /** How the agent process ended. Says nothing about whether the tests pass; that is the Verdict's job. */
 export const RUN_STATUSES = ['completed', 'failed', 'timeout', 'error'] as const;
@@ -16,6 +20,14 @@ export interface RunArtifacts {
   diff: string;
   trace?: string;
   testLog?: string;
+}
+
+/** Outcome of the acceptance tests, run after the agent finished. Raw facts; the Verdict interprets them. */
+export interface AcceptanceResult {
+  /** null when the tests were killed (timeout or abort). */
+  exitCode: number | null;
+  timedOut: boolean;
+  durationMs: number;
 }
 
 /** Versions in effect when the run happened, so results stay comparable months later. */
@@ -46,6 +58,10 @@ export interface Run {
   costUsd?: number;
   turns?: number;
   toolCalls?: number;
+  /** Absent when the run stopped before the tests could run. */
+  acceptance?: AcceptanceResult;
+  /** What went wrong when `status` is `error`. */
+  error?: string;
   artifacts: RunArtifacts;
   env: RunEnvironment;
 }
@@ -75,6 +91,10 @@ export const validateRun = validator<Run>(
     costUsd: optional(number({ min: 0 })),
     turns: optional(count()),
     toolCalls: optional(count()),
+    acceptance: optional(
+      object<AcceptanceResult>({ exitCode: anyOf(integer(), nullValue), timedOut: boolean(), durationMs: number({ min: 0 }) }),
+    ),
+    error: optional(string()),
     artifacts: object<RunArtifacts>({
       diff: string({ nonEmpty: true }),
       trace: optional(string({ nonEmpty: true })),
