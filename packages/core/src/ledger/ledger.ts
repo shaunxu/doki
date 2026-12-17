@@ -3,10 +3,12 @@ import { mkdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import {
   validateAgentConfig,
+  validateBaseline,
   validateRun,
   validateSuite,
   validateVerdict,
   type AgentConfig,
+  type Baseline,
   type Run,
   type Suite,
   type ValidationIssue,
@@ -15,7 +17,7 @@ import {
 } from '@doki/schema';
 import { hashConfig } from '../util/hash.ts';
 import { LedgerFileError, createRecord, describeIssues, isMissing, readRecord, writeRecord } from './files.ts';
-import { CONFIGS_DIR, RUN_FILE, RUNS_DIR, SUITES_DIR, VERDICT_FILE, dokiDir, runDir } from './paths.ts';
+import { BASELINES_DIR, CONFIGS_DIR, RUN_FILE, RUNS_DIR, SUITES_DIR, VERDICT_FILE, dokiDir, runDir } from './paths.ts';
 
 export interface RunFilter {
   suite?: { name: string; version?: number };
@@ -35,6 +37,7 @@ export interface StoredConfig {
  * - `suites/<name>/v<N>.json`: immutable suite versions
  * - `configs/<id>.json`: the current version of a config; `configs/<id>/<hash>.json`: every version
  * - `runs/<run-id>/run.json` and `verdict.json`, next to the run's raw artifacts
+ * - `baselines/<suite>.json`: the runs a suite is compared against
  */
 export interface Ledger {
   readonly repo: string;
@@ -56,6 +59,9 @@ export interface Ledger {
   /** Stores or replaces the verdict for a run (re-judging overwrites). */
   saveVerdict(verdict: Verdict): void;
   getVerdict(runId: string): Verdict | undefined;
+  /** Sets (or replaces) the baseline of a suite. Its runs must exist. */
+  saveBaseline(baseline: Baseline): void;
+  getBaseline(suiteName: string): Baseline | undefined;
   /** Absolute path of a run's artifact directory. */
   runDir(runId: string): string;
   /** Creates the artifact directory for a run and returns its path. */
@@ -242,6 +248,18 @@ export function openLedger(repo: string): Ledger {
     getVerdict(runId) {
       const dir = runDirOf(runId);
       return dir === undefined ? undefined : readRecord(join(dir, VERDICT_FILE), validateVerdict, repo);
+    },
+
+    saveBaseline(input) {
+      const baseline = assertValid('baseline', validateBaseline(input));
+      const missing = baseline.runIds.filter((id) => !readRun(runDir(repo, id)));
+      if (missing.length > 0) throw new Error(`baseline refers to unknown run(s): ${missing.join(', ')}`);
+      writeRecord(join(root, BASELINES_DIR, `${baseline.suite.name}.json`), baseline);
+    },
+
+    getBaseline(suiteName) {
+      if (!safeName(suiteName)) return undefined;
+      return readRecord(join(root, BASELINES_DIR, `${suiteName}.json`), validateBaseline, repo);
     },
 
     runDir: (runId) => runDir(repo, runId),

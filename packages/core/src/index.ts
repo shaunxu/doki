@@ -15,6 +15,7 @@ export * from './runner/index.ts';
 export * from './events/index.ts';
 export * from './config/index.ts';
 export * from './judge/index.ts';
+export * from './analysis/index.ts';
 export { createWorktree, withWorktree } from './git/worktree.ts';
 export { copyFilesFromCommit, createIsolatedCheckout } from './git/isolated.ts';
 export type { IsolatedCheckout } from './git/isolated.ts';

@@ -3,7 +3,9 @@ import { CORE_VERSION, createDoki } from '@doki/core';
 import type { AgentAdapter } from '@doki/schema';
 import { builtinAdapters } from './adapters.ts';
 import { registerInit } from './commands/init.ts';
+import { registerBaseline } from './commands/baseline.ts';
 import { registerJudge } from './commands/judge.ts';
+import { registerRegress } from './commands/regress.ts';
 import { registerMine } from './commands/mine.ts';
 import { registerRun } from './commands/run.ts';
 import { registerSuite } from './commands/suite.ts';
@@ -65,6 +67,8 @@ export function createProgram(deps: CliDeps = {}): Command {
   registerSuite(program, { io, adapters });
   registerRun(program, { io, adapters });
   registerJudge(program, { io, adapters });
+  registerBaseline(program, { io, adapters });
+  registerRegress(program, { io, adapters });
 
   return program;
 }

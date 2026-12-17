@@ -8,6 +8,10 @@ import type { Candidate } from './mine/mine.ts';
 import type { Run } from '@doki/schema';
 import { startRun, type StartRunOptions } from './runner/service.ts';
 import { judgeStoredRuns } from './judge/service.ts';
+import { regress, setBaseline, type BaselineOptions, type RegressOptions } from './analysis/service.ts';
+import type { RegressReport } from './analysis/regress.ts';
+import type { Scorecard } from './analysis/scorecard.ts';
+import type { Baseline } from '@doki/schema';
 import type { RunFilter } from './ledger/ledger.ts';
 import type { Verdict } from '@doki/schema';
 import { initProject, type InitOptions, type InitResult } from './config/init.ts';
@@ -63,6 +67,10 @@ export interface Doki {
   run(options: StartRunOptions): Promise<Run[]>;
   /** Re-judges stored runs and overwrites their verdicts. */
   judge(filter?: RunFilter): Verdict[];
+  /** Fixes a config's current runs as the suite's baseline. */
+  setBaseline(options: BaselineOptions): { baseline: Baseline; scorecard: Scorecard };
+  /** Compares a config with the suite's baseline under the regress rules. */
+  regress(options: RegressOptions): Promise<RegressReport>;
 }
 
 /** The facade every surface uses. */
@@ -96,5 +104,7 @@ export function createDoki(options: DokiOptions): Doki {
     listSuites: () => listSuites(repo),
     run: (options) => startRun(repo, adapters, options),
     judge: (filter) => judgeStoredRuns(repo, filter),
+    setBaseline: (options) => setBaseline(repo, options),
+    regress: (options) => regress(repo, options),
   };
 }
