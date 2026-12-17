@@ -1,0 +1,99 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { createTempRepo, type TempRepo } from '@doki/testkit';
+import { mine, toGitDate, type Candidate } from './mine.ts';
+
+const lines = (n: number, tag = 'x') => Array.from({ length: n }, (_, i) => `${tag} ${i}`).join('\n') + '\n';
+
+describe('mine', () => {
+  let repo: TempRepo | undefined;
+  afterEach(() => repo?.cleanup());
+
+  const setup = async () => {
+    repo = await createTempRepo([{ message: 'chore: initial import', files: { 'src/app.ts': lines(5), 'README.md': '# app\n' } }]);
+    return repo;
+  };
+  const find = (result: { candidates: Candidate[] }, subject: string) => {
+    const c = result.candidates.find((x) => x.subject === subject);
+    if (!c) throw new Error(`no candidate "${subject}"`);
+    return c;
+  };
+  const reasons = (c: Candidate) => c.excluded.map((e) => e.reason);
+
+  it('keeps a commit that changes source and tests at a moderate size', async () => {
+    const r = await setup();
+    const sha = await r.commit({
+      message: 'fix(auth): trim usernames before lookup',
+      files: { 'src/auth.ts': lines(20, 'a'), 'src/auth.test.ts': lines(15, 't') },
+    });
+    const result = await mine(r.path);
+    const c = find(result, 'fix(auth): trim usernames before lookup');
+    expect(c).toMatchObject({ commit: sha, lines: 35, fileCount: 2, type: 'bugfix', difficulty: 'easy', excluded: [] });
+    expect(c.parent).toMatch(/^[0-9a-f]{40}$/);
+    expect(c.files.map((f) => [f.path, f.kind])).toEqual([
+      ['src/auth.test.ts', 'test'],
+      ['src/auth.ts', 'source'],
+    ]);
+  });
+
+  it('applies each exclusion rule', async () => {
+    const r = await setup();
+    await r.commit({ message: 'feat: add search without tests', files: { 'src/search.ts': lines(30) } });
+    await r.commit({ message: 'test: cover the search module', files: { 'src/app.test.ts': lines(30) } });
+    await r.commit({ message: 'docs: explain the search feature', files: { 'docs/search.md': lines(30) } });
+    await r.commit({
+      message: 'chore(deps): bump vitest to v5',
+      files: { 'pnpm-lock.yaml': lines(30), 'src/a.ts': lines(10), 'src/a.test.ts': lines(10) },
+    });
+    await r.commit({ message: 'style: reformat with prettier', files: { 'src/b.ts': lines(20), 'src/b.test.ts': lines(20) } });
+    await r.commit({ message: 'feat: tiny tweak to the parser', files: { 'src/c.ts': 'c\n', 'src/c.test.ts': 'c\n' } });
+    await r.commit({ message: 'feat: huge rewrite of the parser', files: { 'src/d.ts': lines(300), 'src/d.test.ts': lines(50) } });
+    const many = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`src/m${i}.ts`, lines(2)]));
+    await r.commit({ message: 'feat: spread change across modules', files: { ...many, 'src/m.test.ts': lines(2) } });
+    await r.commit({ message: 'fix bug', files: { 'src/e.ts': lines(20), 'src/e.test.ts': lines(20) } });
+    await r.commit({ message: 'build: regenerate api client', files: { 'generated/client.ts': lines(20), 'src/f.test.ts': lines(20) } });
+
+    const result = await mine(r.path);
+    expect(result.scanned).toBe(11);
+    expect(reasons(find(result, 'chore: initial import'))).toContain('root-commit');
+    expect(reasons(find(result, 'feat: add search without tests'))).toEqual(['no-tests']);
+    expect(reasons(find(result, 'test: cover the search module'))).toEqual(['no-source']);
+    expect(reasons(find(result, 'docs: explain the search feature'))).toEqual(['docs-only', 'no-tests', 'too-small', 'too-few-files']);
+    expect(reasons(find(result, 'chore(deps): bump vitest to v5'))).toEqual(['dependency-update']);
+    expect(reasons(find(result, 'style: reformat with prettier'))).toEqual(['formatting']);
+    expect(reasons(find(result, 'feat: tiny tweak to the parser'))).toEqual(['too-small']);
+    expect(reasons(find(result, 'feat: huge rewrite of the parser'))).toEqual(['too-large']);
+    expect(reasons(find(result, 'feat: spread change across modules'))).toEqual(['too-many-files']);
+    expect(reasons(find(result, 'fix bug'))).toEqual(['no-description']);
+    expect(reasons(find(result, 'build: regenerate api client'))).toEqual(['generated-only', 'no-source']);
+  });
+
+  it('honours custom thresholds', async () => {
+    const r = await setup();
+    await r.commit({ message: 'feat: tiny tweak to the parser', files: { 'src/c.ts': 'c\n', 'src/c.test.ts': 'c\n' } });
+    const result = await mine(r.path, { thresholds: { minLines: 1 } });
+    expect(find(result, 'feat: tiny tweak to the parser').excluded).toEqual([]);
+  });
+
+  it('skips merge commits and respects the date range', async () => {
+    const r = await setup();
+    await r.git('checkout', '-q', '-b', 'side');
+    await r.commit({ message: 'feat: side branch work on export', files: { 'src/x.ts': lines(20), 'src/x.test.ts': lines(20) } });
+    await r.git('checkout', '-q', 'main');
+    await r.commit({ message: 'feat: main branch work on import', files: { 'src/y.ts': lines(20), 'src/y.test.ts': lines(20) } });
+    await r.git('merge', '-q', '--no-ff', '-m', 'Merge branch side', 'side');
+
+    const all = await mine(r.path, { since: '1y' });
+    expect(all.candidates.map((c) => c.subject).sort()).toEqual([
+      'chore: initial import',
+      'feat: main branch work on import',
+      'feat: side branch work on export',
+    ]);
+    expect((await mine(r.path, { until: '2000-01-01' })).scanned).toBe(0);
+  });
+
+  it('converts short relative dates for git', () => {
+    expect(toGitDate('6m')).toBe('6 months ago');
+    expect(toGitDate('2w')).toBe('2 weeks ago');
+    expect(toGitDate('2026-01-01')).toBe('2026-01-01');
+  });
+});

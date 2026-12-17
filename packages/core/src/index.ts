@@ -8,4 +8,5 @@ export { detectAgent } from './agents/detect.ts';
 export type { AgentDetection } from './agents/detect.ts';
 export { git, headCommit, isGitRepo } from './git/git.ts';
 export * from './ledger/index.ts';
+export * from './mine/index.ts';
 export { canonicalJson, hashConfig, sha256Hex } from './util/hash.ts';
