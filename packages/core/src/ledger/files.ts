@@ -24,8 +24,10 @@ export function describeIssues(result: ValidationResult<unknown>): string {
   return result.issues.map((i) => `${i.path || '(root)'}: ${i.message}`).join('; ');
 }
 
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException).code === 'ENOENT';
+/** Missing, or a path through a plain file (e.g. a stray `.DS_Store` where a directory is expected). */
+export function isMissing(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 /**

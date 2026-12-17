@@ -102,11 +102,26 @@ describe('ledger', () => {
     expect(() => l.getSuite('bugfix', 1)).toThrow(/holds bugfix@v2, not bugfix@v1/);
   });
 
+  it('rejects a config edited by hand without a new hash', async () => {
+    const l = await open();
+    l.saveConfig(config);
+    const path = join(dir.path, '.doki', 'configs', 'cc.json');
+    const data = JSON.parse(readFileSync(path, 'utf8')) as { config: AgentConfig };
+    writeFileSync(path, JSON.stringify({ ...data, config: { ...data.config, model: 'other' } }));
+    expect(() => l.getConfig('cc')).toThrow(/configs\/cc\.json: config was edited by hand/);
+    // Defining it again repairs the current version.
+    const hash = l.saveConfig({ ...config, model: 'other' });
+    expect(l.getConfig('cc')?.hash).toBe(hash);
+  });
+
   it('ignores unrelated files and directories of runs in progress', async () => {
     const l = await open();
     l.saveSuite(suite);
     await l.createRunDir('in-progress');
     writeFileSync(join(dir.path, '.doki', 'suites', 'bugfix', 'notes.txt'), 'hi');
+    writeFileSync(join(dir.path, '.doki', 'suites', '.DS_Store'), '');
+    writeFileSync(join(dir.path, '.doki', 'runs', '.DS_Store'), '');
+    expect(l.listSuites()).toHaveLength(1);
     expect(l.listRuns()).toEqual([]);
     expect(l.getRun('in-progress')).toBeUndefined();
     expect(l.getRun('../escape')).toBeUndefined();

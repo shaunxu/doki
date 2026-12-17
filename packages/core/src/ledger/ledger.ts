@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import {
   validateAgentConfig,
   validateRun,
@@ -14,7 +14,7 @@ import {
   type Verdict,
 } from '@doki/schema';
 import { hashConfig } from '../util/hash.ts';
-import { createRecord, describeIssues, readRecord, writeRecord } from './files.ts';
+import { LedgerFileError, createRecord, describeIssues, isMissing, readRecord, writeRecord } from './files.ts';
 import { CONFIGS_DIR, RUN_FILE, RUNS_DIR, SUITES_DIR, VERDICT_FILE, dokiDir, runDir } from './paths.ts';
 
 export interface RunFilter {
@@ -101,7 +101,7 @@ const readDir = (dir: string): string[] => {
   try {
     return readdirSync(dir).sort();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    if (isMissing(error)) return [];
     throw error;
   }
 };
@@ -134,6 +134,20 @@ export function openLedger(repo: string): Ledger {
   const configVersionFile = (id: string, hash: string) => join(configsDir, id, `${hash}.json`);
   const currentConfigFile = (id: string) => join(configsDir, `${id}.json`);
   const toStored = (r: ConfigRecord): StoredConfig => ({ config: r.config, hash: r.hash, createdAt: r.createdAt });
+  const readConfig = (path: string, id: string): ConfigRecord | undefined => {
+    const record = readRecord(path, validateConfigRecord, repo);
+    if (!record) return undefined;
+    const shown = relative(repo, path);
+    if (record.config.id !== id) throw new LedgerFileError(shown, `holds config "${record.config.id}", not "${id}"`);
+    // Runs record the hash, so a config edited by hand must not keep claiming its old hash.
+    if (hashConfig(record.config) !== record.hash) {
+      throw new LedgerFileError(
+        shown,
+        'config was edited by hand and no longer matches its hash; define it again (doki run --config <id> --adapter ...)',
+      );
+    }
+    return record;
+  };
 
   const readRun = (dir: string) => readRecord(join(dir, RUN_FILE), validateRun, repo);
   const runDirOf = (id: string): string | undefined => {
@@ -174,7 +188,7 @@ export function openLedger(repo: string): Ledger {
     saveConfig(input, savedAt = new Date().toISOString()) {
       const config = assertValid('config', validateAgentConfig(input));
       const hash = hashConfig(config);
-      const existing = readRecord(configVersionFile(config.id, hash), validateConfigRecord, repo);
+      const existing = readConfig(configVersionFile(config.id, hash), config.id);
       const record: ConfigRecord = { hash, createdAt: existing?.createdAt ?? savedAt, savedAt, config };
       writeRecord(configVersionFile(config.id, hash), record);
       writeRecord(currentConfigFile(config.id), record);
@@ -183,14 +197,7 @@ export function openLedger(repo: string): Ledger {
 
     getConfig(id, hash) {
       if (!safeName(id) || (hash !== undefined && !SHA256_PATTERN.test(hash))) return undefined;
-      const record = readRecord(
-        hash === undefined ? currentConfigFile(id) : configVersionFile(id, hash),
-        validateConfigRecord,
-        repo,
-      );
-      if (record && record.config.id !== id) {
-        throw new Error(`config file for "${id}" holds config "${record.config.id}"`);
-      }
+      const record = readConfig(hash === undefined ? currentConfigFile(id) : configVersionFile(id, hash), id);
       return record ? toStored(record) : undefined;
     },
 
@@ -199,7 +206,7 @@ export function openLedger(repo: string): Ledger {
       if (!readSuite(run.suite.name, run.suite.version)) {
         throw new Error(`run ${run.id} uses unknown suite ${run.suite.name}@v${run.suite.version}`);
       }
-      if (!safeName(run.configId) || !readRecord(configVersionFile(run.configId, run.configHash), validateConfigRecord, repo)) {
+      if (!safeName(run.configId) || !readConfig(configVersionFile(run.configId, run.configHash), run.configId)) {
         throw new Error(`run ${run.id} uses unknown config ${run.configId} (${run.configHash.slice(0, 12)})`);
       }
       if (!createRecord(join(runDir(repo, run.id), RUN_FILE), run)) throw new Error(`run ${run.id} already exists`);
