@@ -85,7 +85,7 @@ pnpm monorepo，Node 24，TypeScript，ESM。
 6. **提交并开 PR**：提交、推送分支，按 `.github/pull_request_template.md` 写 PR 描述，用 `Refs #<编号>` 关联 Issue（**不用 `Closes`**，Issue 在第 10 步手动关闭），归入对应的 milestone。
 7. **等 CI**：`gh pr checks <分支> --watch`。失败就修复后追加提交再推送（不强推）。
 8. **PR Review**：以审查者的视角重新审读整个 diff（`gh pr diff <编号>`），把结果用 `gh pr comment` 写成 PR 评论，格式见下文。
-9. **合并**：同时满足以下两点才能合并——CI 全部通过，且**最新一条** Review 评论的结论是“通过”。否则按 Review 中的“必须修改”项修复、追加提交，回到第 7 步，并发布新的 Review 评论。满足后执行 `gh pr merge <编号> --squash --delete-branch`，再切回 `main`，运行 `git pull --ff-only` 和 `git fetch --prune`。
+9. **合并**：同时满足以下两点才能合并——CI 全部通过，且**最新一条** Review 评论的结论是“通过”。否则按 Review 中的“必须修改”项修复、追加提交，回到第 7 步，并发布新的 Review 评论。如果 `main` 在此期间有新提交（分支保护要求分支与 `main` 同步），用 `gh pr update-branch <编号>` 把 `main` 合并进来（不 rebase、不强推），同样回到第 7 步。满足后执行 `gh pr merge <编号> --squash --delete-branch`，再切回 `main`，运行 `git pull --ff-only` 和 `git fetch --prune`。
 10. **总结并关闭 Issue**：用 `gh issue comment` 写总结（格式见下文），然后 `gh issue close <编号>`。
 11. **向用户汇报**：PR 链接、主要改动、Review 中发现并修复的问题；有多个 Issue 时继续下一个，全部完成后统一汇报。
 
