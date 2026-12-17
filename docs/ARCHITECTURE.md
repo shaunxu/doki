@@ -30,7 +30,7 @@ graph TD
 1. 依赖只能向下：apps → server / client → core → schema；adapters → schema。下层不引用上层。
 2. **浏览器代码（web、client、schema）不能引用 core 或任何 Node API。**schema 和适配器的 tsconfig 设置了 `types: []`，引用 Node 类型会编译失败。
 3. **core 不碰界面**：不打印输出、不读键盘输入，只返回数据、发出事件，由各界面决定怎么展示。
-4. **适配器是纯描述**：只负责把一次运行描述成要执行的命令（`buildInvocation`），实际执行由 core 完成。新增宿主就是新增一个适配器包。
+4. **适配器是纯描述**：只负责把一次运行描述成要执行的命令（`buildInvocation`），以及从宿主输出中读出指标（`parseOutput`、`parseVersion`），实际执行和读文件由 core 完成。新增宿主就是新增一个适配器包。
 5. **不提前建空包**：表中标为“以后”的包，等真正开发时再建。
 
 ## 目录结构
@@ -113,6 +113,16 @@ doki/
 - **查询**：`listRuns` 扫描 `runs/*/run.json` 并在内存中过滤。没有 `run.json` 的目录是正在进行的 Run，会被跳过。本地评估的规模下扫描足够快；以后需要时再加可随时重建的索引缓存，文件仍是唯一的数据来源。
 - **哪些适合提交进仓库**：`suites/` 和 `configs/` 可以由用户选择提交，团队成员就能用同一份题目集评估、比较结果；`runs/`、`candidates.json`、`draft.json` 是本地数据，应加入 `.gitignore`（由 `doki init` 写入）。Doki 自己的开发仓库忽略整个 `.doki/`。
 - 建题过程中的中间文件也放在 `.doki/`：`candidates.json`（`mine --verify` 通过验证的候选）和 `draft.json`（待确认的题目集草稿，用户直接编辑题面）。
+
+### 适配器
+
+| 方法 | 作用 |
+|---|---|
+| `buildInvocation` | 返回要执行的命令。配置无法执行时（如未知参数）抛错，runner 在开始前调用一次，提前报错 |
+| `parseOutput`（可选） | 从完整的宿主输出（`agent-output.log`）读出 token、费用、轮次、工具调用次数，以及宿主报告的失败。宿主以 0 退出但报告失败时，Run 记为 `failed`；解析出错不影响 Run，只是没有指标 |
+| `parseVersion`（可选） | 从 `<binary> --version` 的输出提取干净的版本号，记入 `Run.env.hostVersion` |
+
+**Claude Code**：`claude -p <prompt> --output-format stream-json --verbose --permission-mode <mode>`。流式输出在超时被杀时仍能统计已完成的轮次和 token（此时没有费用）。`params` 支持 `permissionMode`（默认 `acceptEdits`：可改文件，shell 命令未预先批准）、`maxTurns`、`allowedTools`，其他参数报错。`bypassPermissions` 会让 Agent 在本机执行任意命令，在 Docker 隔离完成前请谨慎使用。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
 
 ### 项目配置
 

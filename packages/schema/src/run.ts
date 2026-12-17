@@ -60,7 +60,7 @@ export interface Run {
   toolCalls?: number;
   /** Absent when the run stopped before the tests could run. */
   acceptance?: AcceptanceResult;
-  /** What went wrong when `status` is `error`. */
+  /** What went wrong: why the run errored, or the failure the host reported. */
   error?: string;
   artifacts: RunArtifacts;
   env: RunEnvironment;

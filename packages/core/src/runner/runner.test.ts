@@ -117,6 +117,41 @@ describe('runSuite', () => {
     expect(output).toContain('TAGS:\n');
   });
 
+  it('records the metrics the adapter reads from the agent output', async () => {
+    const { suite, ledger: l } = await setup();
+    const reporting = scripted(
+      `require('node:fs').writeFileSync('src/add.cjs', ${JSON.stringify(addV2)}); console.log('tokens=12/34 cost=0.5 turns=3 tools=2');`,
+      {
+        parseOutput: (out) => {
+          const m = /tokens=(\d+)\/(\d+) cost=([\d.]+) turns=(\d+) tools=(\d+)/.exec(out);
+          return m ? { tokens: { input: +m[1]!, output: +m[2]! }, costUsd: +m[3]!, turns: +m[4]!, toolCalls: +m[5]! } : undefined;
+        },
+      },
+    );
+    const [run] = await runSuite(l, { suite, config, adapter: reporting, repeat: 1 });
+    expect(run).toMatchObject({ status: 'completed', tokens: { input: 12, output: 34 }, costUsd: 0.5, turns: 3, toolCalls: 2 });
+    expect(l.getRun(run!.id)).toEqual(run);
+  });
+
+  it('marks a run failed when the host reports an error despite exiting 0, and survives parse errors', async () => {
+    const { suite, ledger: l } = await setup();
+    const limited = scripted('console.log("hit the limit")', { parseOutput: () => ({ turns: 1, error: 'Reached maximum number of turns (1)' }) });
+    const [failed] = await runSuite(l, { suite, config, adapter: limited, repeat: 1 });
+    expect(failed).toMatchObject({ status: 'failed', exitCode: 0, turns: 1, error: 'Reached maximum number of turns (1)', acceptance: { exitCode: 1 } });
+
+    const broken = scripted('console.log("x")', { parseOutput: () => { throw new Error('bad output'); } });
+    const [run] = await runSuite(l, { suite, config, adapter: broken, repeat: 1 });
+    expect(run).toMatchObject({ status: 'completed' });
+    expect(run).not.toHaveProperty('tokens');
+  });
+
+  it('refuses a config the adapter cannot run before starting any run', async () => {
+    const { suite, ledger: l } = await setup();
+    const strict = fakeAdapter({ buildInvocation: () => { throw new Error('unknown param "effort"'); } });
+    await expect(runSuite(l, { suite, config, adapter: strict, repeat: 1 })).rejects.toThrow(/unknown param "effort"/);
+    expect(l.listRuns()).toEqual([]);
+  });
+
   it('records failing, hanging and missing agents without stopping', async () => {
     const { suite, ledger: l } = await setup();
     const failing = scripted('process.exit(3)');

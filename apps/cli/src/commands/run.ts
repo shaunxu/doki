@@ -42,7 +42,9 @@ function describe(run: Run): string {
         : 'tests failed'
     : 'tests not run';
   const seconds = (run.durationMs / 1000).toFixed(1);
-  return `${run.taskId} #${run.attempt}  ${run.status.padEnd(9)} ${tests.padEnd(15)} ${seconds}s${run.error ? `  (${run.error})` : ''}`;
+  const cost = run.costUsd !== undefined ? `  $${run.costUsd.toFixed(4)}` : '';
+  const turns = run.turns !== undefined ? `  ${run.turns} turns` : '';
+  return `${run.taskId} #${run.attempt}  ${run.status.padEnd(9)} ${tests.padEnd(15)} ${seconds}s${cost}${turns}${run.error ? `  (${run.error})` : ''}`;
 }
 
 export function registerRun(program: Command, { io, adapters }: CliContext): void {
