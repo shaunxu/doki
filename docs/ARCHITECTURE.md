@@ -75,7 +75,7 @@ doki/
 | `agents/` | 宿主检测 | 已建 |
 | `util/` | 通用工具：规范化 JSON、SHA-256、配置内容哈希 | 已建 |
 | `ledger/` | 账本：`.doki/` 下的 JSON 文件（题目集、配置、Run、Verdict）与 `.doki/runs/<id>/` 产出目录 | 已建 |
-| `config/` | 加载 `doki.config.ts` | 计划中 |
+| `config/` | 项目配置：查找、加载、校验 `doki.config.ts`（或 .mts/.js/.mjs/.json）；`doki init` | 已建 |
 | `mine/` | 从 git 历史筛选候选题：文件分类、筛选规则、任务类型和难度的初步判断 | 已建 |
 | `verify/` | fail-to-pass 验证：在临时 worktree 中先确认原 commit 稳定通过，再确认父 commit + 新测试失败 | 已建 |
 | `suite/` | 题目集：分层挑选、题面草稿与泄露检查、手工录入、草稿校验、版本管理 | 已建 |
@@ -111,21 +111,41 @@ doki/
 - **原子写入**：先写临时文件再 rename。题目集版本和 Run 用 `link` 创建，已存在时拒绝，不会被覆盖。
 - **引用约束**：保存 Run 时检查它引用的题目集版本和配置版本存在；保存 Verdict 时检查对应的 Run 存在。
 - **查询**：`listRuns` 扫描 `runs/*/run.json` 并在内存中过滤。没有 `run.json` 的目录是正在进行的 Run，会被跳过。本地评估的规模下扫描足够快；以后需要时再加可随时重建的索引缓存，文件仍是唯一的数据来源。
-- **哪些适合提交进仓库**：`suites/` 和 `configs/` 可以由用户选择提交，团队成员就能用同一份题目集评估、比较结果；`runs/`、`candidates.json`、`draft.json` 是本地数据，应加入 `.gitignore`（由 `doki init` 写入，见 #3）。Doki 自己的开发仓库忽略整个 `.doki/`。
+- **哪些适合提交进仓库**：`suites/` 和 `configs/` 可以由用户选择提交，团队成员就能用同一份题目集评估、比较结果；`runs/`、`candidates.json`、`draft.json` 是本地数据，应加入 `.gitignore`（由 `doki init` 写入）。Doki 自己的开发仓库忽略整个 `.doki/`。
 - 建题过程中的中间文件也放在 `.doki/`：`candidates.json`（`mine --verify` 通过验证的候选）和 `draft.json`（待确认的题目集草稿，用户直接编辑题面）。
+
+### 项目配置
+
+`doki init` 在仓库根目录生成 `doki.config.ts` 或 `.mts`（已有任一配置文件时不覆盖），并把 `.doki/runs/`、`.doki/candidates.json`、`.doki/draft.json` 加入 `.gitignore`（`.gitignore` 已忽略整个 `.doki/` 时不改动）。模板是不含 import 的普通对象，按仓库文件猜测测试和安装命令，并为本机已安装的每个宿主生成一个 Agent 配置。
+
+```ts
+export default {
+  testCommand: "pnpm test {files}",       // {files} 展开为题目的测试文件
+  setupCommand: "pnpm install --frozen-lockfile",
+  repeat: 3,                              // doki run 每题的次数
+  timeouts: { agent: 30, test: 10, setup: 15 },   // 分钟
+  agents: [{ id: "claude-code", adapter: "claude-code", model: "..." }],
+};
+```
+
+- 类型和校验在 schema 的 `ProjectConfig` / `validateProjectConfig`；所有字段可选，未知字段报错。
+- TS 配置依赖 Node 的类型剥离加载，只能用可擦除的语法。根目录 `package.json` 没有 `"type": "module"` 时，`.ts` 会让 Node 每次加载都打印模块类型警告，所以 `doki init` 此时生成 `doki.config.mts`。JS/TS 配置在进程内缓存，长期运行的界面需重启才能读到修改。
+- 优先级：命令行参数 > `doki.config` > 内置默认值。`doki run --config <id>` 依次查找 `--adapter` 定义的内联配置、`doki.config` 的 `agents`、账本中用过的配置。
+- `agents` 暂不支持规则文件/skill（`files`）。
 
 ### 建题流程（CLI）
 
 | 命令 | 作用 |
 |---|---|
+| `doki init` | 生成 `doki.config.ts`，更新 `.gitignore` |
 | `doki mine --since 6m` | 筛选候选题，只读 git |
-| `doki mine --verify --test-command "<cmd>"` | 筛选后做 fail-to-pass 验证，通过的写入 `.doki/candidates.json` |
+| `doki mine --verify [--test-command "<cmd>"]` | 筛选后做 fail-to-pass 验证（测试命令默认取自 `doki.config`），通过的写入 `.doki/candidates.json` |
 | `doki suite draft --size 20` | 分层挑选，生成 `.doki/draft.json`；已有草稿时拒绝，`--replace` 显式覆盖 |
 | `doki suite add --commit <sha> ...` | 手工录入一道题到草稿 |
 | `doki suite review` | 校验草稿，检查题面是否泄露答案；有错误时退出码为 1 |
 | `doki suite save <name>` | 把草稿固定为题目集的新版本；题目未变时不保存；有泄露警告时需要 `--force` |
 | `doki suite list` | 列出题目集的最新版本 |
-| `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 写入账本；首次使用某个配置时用 `--adapter`（和 `--model`）定义它 |
+| `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义 |
 
 题面确认采用“编辑文件”的方式：core 不读取输入，交互式确认以后可以由 TUI 或 Web 界面在同一套 API 上实现。
 

@@ -56,7 +56,7 @@ export function registerSuite(program: Command, { io, adapters }: CliContext): v
     .requiredOption('--commit <sha>', 'reference commit; the task starts from its parent')
     .requiredOption('--prompt <text>', 'instruction for the agent; must not give the answer away')
     .requiredOption('--test <file...>', 'acceptance test files from the reference commit')
-    .requiredOption('--test-command <cmd>', 'shell command that runs the tests; {files} expands to the test files')
+    .option('--test-command <cmd>', 'shell command that runs the tests; {files} expands to the test files (default: doki.config)')
     .option('--type <type>', `task type: ${TASK_TYPES.join(', ')}`, choice(TASK_TYPES, 'type'))
     .option('--difficulty <level>', `difficulty: ${DIFFICULTIES.join(', ')}`, choice(DIFFICULTIES, 'difficulty'))
     .option('--module <name>', 'code area, e.g. src/auth')
@@ -67,18 +67,20 @@ export function registerSuite(program: Command, { io, adapters }: CliContext): v
         commit: string;
         prompt: string;
         test: string[];
-        testCommand: string;
+        testCommand?: string;
         type?: TaskType;
         difficulty?: Difficulty;
         module?: string;
         id?: string;
       }) => {
         const doki = createDoki({ repo: opts.repo, adapters });
+        const testCommand = opts.testCommand ?? (await doki.projectConfig())?.config.testCommand;
+        if (!testCommand) program.error('error: needs --test-command or testCommand in doki.config.ts', { exitCode: 2 });
         const { entry, review } = await doki.addTask({
           commit: opts.commit,
           prompt: opts.prompt,
           testFiles: opts.test,
-          testCommand: fillTestCommand(opts.testCommand, opts.test),
+          testCommand: fillTestCommand(testCommand, opts.test),
           ...(opts.type ? { type: opts.type } : {}),
           ...(opts.difficulty ? { difficulty: opts.difficulty } : {}),
           ...(opts.module ? { module: opts.module } : {}),

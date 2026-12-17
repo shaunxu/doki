@@ -205,12 +205,11 @@ CLI 是主入口，本地 HTML 报表负责展示，MCP 只做查询和上报。
 ### CLI 命令
 
 ```bash
-doki init                                   # 在仓库初始化
+doki init                                   # 在仓库初始化，生成 doki.config.ts（测试命令、Agent 配置）
 doki mine --since 6m                        # 自动筛选并验证候选题
 doki suite draft --size 20                  # 分层挑选，给出建议题目
 doki suite review                           # 逐题确认、改写题面
 doki suite save bugfix-v1                   # 固定成题目集
-doki config add sonnet-default              # 定义 Agent 配置
 doki run --suite bugfix-v1 --config A --repeat 3
 doki baseline set --suite bugfix-v1 --config A
 doki regress --suite bugfix-v1 --config B   # 对比基线，判定是否达标
