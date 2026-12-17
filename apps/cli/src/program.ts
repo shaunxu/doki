@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { Command } from 'commander';
 import { CORE_VERSION, createDoki } from '@doki/core';
 import type { AgentAdapter } from '@doki/schema';
@@ -6,6 +7,7 @@ import { registerInit } from './commands/init.ts';
 import { registerBaseline } from './commands/baseline.ts';
 import { registerJudge } from './commands/judge.ts';
 import { registerRegress } from './commands/regress.ts';
+import { registerReport } from './commands/report.ts';
 import { registerMine } from './commands/mine.ts';
 import { registerRun } from './commands/run.ts';
 import { registerSuite } from './commands/suite.ts';
@@ -20,11 +22,22 @@ export interface CliDeps {
   adapters?: readonly AgentAdapter[];
 }
 
+function openWithDefaultApp(path: string): void {
+  const [command, args] =
+    process.platform === 'darwin' ? ['open', [path]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', path]] : ['xdg-open', [path]];
+  const child = spawn(command as string, args as string[], { detached: true, stdio: 'ignore' });
+  child.on('error', () => {
+    process.stderr.write(`doki: could not open ${path}; open it in a browser yourself\n`);
+  });
+  child.unref();
+}
+
 export function createProgram(deps: CliDeps = {}): Command {
   const io: CliIO = {
     out: (line) => process.stdout.write(`${line}\n`),
     err: (line) => process.stderr.write(`${line}\n`),
     cwd: process.cwd(),
+    open: openWithDefaultApp,
     ...deps.io,
   };
   const adapters = deps.adapters ?? builtinAdapters;
@@ -69,6 +82,7 @@ export function createProgram(deps: CliDeps = {}): Command {
   registerJudge(program, { io, adapters });
   registerBaseline(program, { io, adapters });
   registerRegress(program, { io, adapters });
+  registerReport(program, { io, adapters });
 
   return program;
 }

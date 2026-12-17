@@ -4,7 +4,7 @@ import conventional from '@commitlint/config-conventional';
 export const TYPES = conventional.rules['type-enum'][2];
 
 /** Optional scopes. Add one here when a new package or area appears. */
-export const SCOPES = ['repo', 'deps', 'schema', 'core', 'testkit', 'adapters', 'cli'];
+export const SCOPES = ['repo', 'deps', 'schema', 'core', 'testkit', 'adapters', 'report', 'cli'];
 
 export default {
   extends: ['@commitlint/config-conventional'],

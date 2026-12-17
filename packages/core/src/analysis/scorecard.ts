@@ -1,50 +1,12 @@
-import type { Difficulty, Run, Task, TaskType, Verdict } from '@doki/schema';
+import type { Aggregate, Run, Scorecard, Task, TaskScore, Verdict } from '@doki/schema';
+
+export type { Aggregate, Scorecard, TaskScore } from '@doki/schema';
 
 /** One run with its verdict and task, the unit every analysis works on. */
 export interface RunResult {
   run: Run;
   verdict: Verdict;
   task: Task;
-}
-
-/** Totals over a set of runs. Rates and averages only count scored runs (void runs are excluded). */
-export interface Aggregate {
-  /** Tasks with at least one scored run. */
-  tasks: number;
-  runs: number;
-  scoredRuns: number;
-  passedRuns: number;
-  /** passedRuns / scoredRuns; null without scored runs. */
-  passRate: number | null;
-  /** Tasks whose scored runs all passed. */
-  stableTasks: number;
-  /** Average over scored runs that report a cost. */
-  avgCostUsd?: number;
-  /** Average agent time over scored runs. */
-  avgDurationMs?: number;
-  /** Quality warnings on scored runs. */
-  warnings: number;
-}
-
-export interface TaskScore {
-  taskId: string;
-  type: TaskType;
-  difficulty: Difficulty;
-  runs: number;
-  scoredRuns: number;
-  passedRuns: number;
-  passRate: number | null;
-}
-
-/** How one config did on one suite version. */
-export interface Scorecard {
-  suite: { name: string; version: number };
-  configId: string;
-  configHash: string;
-  overall: Aggregate;
-  /** Only types present in the suite. */
-  byType: { type: TaskType; score: Aggregate }[];
-  tasks: TaskScore[];
 }
 
 const scored = (r: RunResult) => r.verdict.outcome !== 'void';

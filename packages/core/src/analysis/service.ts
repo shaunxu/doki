@@ -1,4 +1,4 @@
-import type { Baseline, RegressRules, Run, Suite } from '@doki/schema';
+import type { Baseline, RegressRules, ReportData, Run, Suite } from '@doki/schema';
 import { loadProjectConfig } from '../config/load.ts';
 import { judgeRun } from '../judge/judge.ts';
 import { openLedger, type Ledger } from '../ledger/ledger.ts';
@@ -94,6 +94,50 @@ export async function regress(repo: string, options: RegressOptions): Promise<Re
       },
       { ...project.regress, ...options.rules },
     );
+  } finally {
+    ledger.close();
+  }
+}
+
+export interface ReportOptions {
+  /** Only this suite (every version that has runs, or just `suiteVersion`). */
+  suite?: string;
+  suiteVersion?: number;
+  now?: () => Date;
+}
+
+/** Scorecards of every config on every suite version with runs: the data behind `doki report`. */
+export function collectReport(repo: string, options: ReportOptions = {}): ReportData {
+  const ledger = openLedger(repo);
+  try {
+    const filter = options.suite
+      ? { suite: { name: options.suite, ...(options.suiteVersion !== undefined ? { version: options.suiteVersion } : {}) } }
+      : {};
+    const groups = new Map<string, Run[]>();
+    for (const run of ledger.listRuns(filter)) {
+      // Suite names cannot contain "@", so this key is unambiguous.
+      const key = `${run.suite.name}@${run.suite.version}`;
+      groups.set(key, [...(groups.get(key) ?? []), run]);
+    }
+    const suites: ReportData['suites'] = [];
+    for (const runs of groups.values()) {
+      const { name, version } = runs[0]!.suite;
+      const suite = ledger.getSuite(name, version);
+      if (!suite) continue;
+      const configIds = [...new Set(runs.map((r) => r.configId))].sort();
+      const scorecards = configIds.map((configId) => {
+        const latest = latestRuns(ledger, suite, configId);
+        return buildScorecard({ suite: { name, version }, configId, configHash: latest[0]!.configHash }, resultsOf(ledger, suite, latest));
+      });
+      const baseline = ledger.getBaseline(name);
+      suites.push({
+        suite: { name, version },
+        ...(baseline && baseline.suite.version === version ? { baselineConfigId: baseline.configId } : {}),
+        scorecards,
+      });
+    }
+    suites.sort((a, b) => a.suite.name.localeCompare(b.suite.name) || a.suite.version - b.suite.version);
+    return { generatedAt: (options.now?.() ?? new Date()).toISOString(), suites };
   } finally {
     ledger.close();
   }
