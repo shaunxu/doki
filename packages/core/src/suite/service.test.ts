@@ -108,6 +108,18 @@ describe('suite workflow', () => {
     expect(review.items).toHaveLength(1);
   });
 
+  it('never overwrites an existing draft by accident', async () => {
+    const r = await setup();
+    await createDraft(r.path, { size: 1 });
+    await expect(createDraft(r.path, { size: 2 })).rejects.toThrow(/--replace/);
+    expect((await createDraft(r.path, { size: 2, replace: true })).draft.entries).toHaveLength(2);
+
+    await writeFile(draftPath(r.path), '{"entries": "oops"}');
+    const head = await r.git('rev-parse', 'HEAD');
+    await expect(addManualTask(r.path, { commit: head, prompt: 'x'.repeat(30), testFiles: ['a'], testCommand: 'x' })).rejects.toThrow(/malformed/);
+    expect(await readFile(draftPath(r.path), 'utf8')).toBe('{"entries": "oops"}');
+  });
+
   it('explains what to run first', async () => {
     repo = await createTempRepo([{ message: 'init', files: { a: 'a' } }]);
     await expect(createDraft(repo.path, { size: 5 })).rejects.toThrow(/doki mine --verify/);

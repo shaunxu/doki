@@ -7,6 +7,7 @@ import {
   type ValidationIssue,
 } from '@doki/schema';
 import type { Candidate, ChangedFile } from '../mine/mine.ts';
+import { canonicalJson } from '../util/hash.ts';
 import type { VerifyResult } from '../verify/verify.ts';
 import { checkPrompt, draftPrompt, type PromptWarning } from './prompt.ts';
 import { stratify, type StratifyOptions } from './stratify.ts';
@@ -183,7 +184,8 @@ export function reviewDraft(input: unknown): DraftReview {
   return { ok, errors, items, tasks };
 }
 
-const sameTasks = (a: readonly Task[], b: readonly Task[]) => JSON.stringify(a) === JSON.stringify(b);
+/** Key order does not matter: hand-edited drafts may reorder fields. */
+const sameTasks = (a: readonly Task[], b: readonly Task[]) => canonicalJson(a) === canonicalJson(b);
 
 /**
  * The suite to store for `name`: version 1 if new, the next version if the tasks changed,

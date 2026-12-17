@@ -39,9 +39,10 @@ export function registerSuite(program: Command, { io, adapters }: CliContext): v
     .description('Pick a balanced set of verified candidates into .doki/draft.json')
     .option(...repoOption)
     .option('--size <n>', 'number of tasks', parsePositive, 20)
-    .action(async (opts: { repo: string; size: number }) => {
+    .option('--replace', 'discard the existing draft and its edits')
+    .action(async (opts: { repo: string; size: number; replace?: boolean }) => {
       const doki = createDoki({ repo: opts.repo, adapters });
-      const { draft, review, available } = await doki.draftSuite({ size: opts.size });
+      const { draft, review, available } = await doki.draftSuite({ size: opts.size, replace: opts.replace ?? false });
       io.out(`Drafted ${draft.entries.length} of ${available} verified candidates into ${draftPath(doki.repo)}`);
       io.out('');
       printReview(io, review);

@@ -60,6 +60,8 @@ describe('doki suite', () => {
   it('refuses leaking prompts and broken drafts', async () => {
     const r = await setup();
     await doki(['suite', 'draft']);
+    expect((await doki(['suite', 'draft'])).error).toBeInstanceOf(Error);
+    expect((await doki(['suite', 'draft', '--replace'])).out).toContain('Drafted 1 of 1');
     const path = join(r.path, '.doki', 'draft.json');
     const draft = JSON.parse(await readFile(path, 'utf8'));
     draft.entries[0].task.prompt = 'Fix the bug in src/add.cjs so the sum is right.';

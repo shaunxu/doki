@@ -68,8 +68,10 @@ describe('nextSuiteVersion', () => {
     });
   });
 
-  it('keeps the existing version when nothing changed', () => {
+  it('keeps the existing version when nothing changed, whatever the key order', () => {
     expect(nextSuiteVersion(v1, 'bugfix', [task], 'later')).toEqual({ suite: v1, changed: false });
+    const reordered = Object.fromEntries(Object.entries(task).reverse()) as unknown as Task;
+    expect(nextSuiteVersion(v1, 'bugfix', [reordered], 'later').changed).toBe(false);
   });
 
   it('creates a new version on change and leaves the old one untouched', () => {

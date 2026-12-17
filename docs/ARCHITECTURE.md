@@ -98,7 +98,7 @@ doki/
 |---|---|
 | `doki mine --since 6m` | 筛选候选题，只读 git |
 | `doki mine --verify --test-command "<cmd>"` | 筛选后做 fail-to-pass 验证，通过的写入 `.doki/candidates.json` |
-| `doki suite draft --size 20` | 分层挑选，生成 `.doki/draft.json` |
+| `doki suite draft --size 20` | 分层挑选，生成 `.doki/draft.json`；已有草稿时拒绝，`--replace` 显式覆盖 |
 | `doki suite add --commit <sha> ...` | 手工录入一道题到草稿 |
 | `doki suite review` | 校验草稿，检查题面是否泄露答案；有错误时退出码为 1 |
 | `doki suite save <name>` | 把草稿固定为题目集的新版本；题目未变时不保存；有泄露警告时需要 `--force` |

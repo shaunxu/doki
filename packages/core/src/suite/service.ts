@@ -25,8 +25,11 @@ export async function storeVerified(
 
 export async function createDraft(
   repo: string,
-  options: Omit<StratifyOptions, 'size'> & { size: number; createdAt?: string },
+  options: Omit<StratifyOptions, 'size'> & { size: number; createdAt?: string; replace?: boolean },
 ): Promise<{ draft: Draft; review: DraftReview; available: number }> {
+  if (!options.replace && (await loadDraft(repo)) !== undefined) {
+    throw new Error('a draft already exists and may contain your edits; save it first or pass --replace to discard it');
+  }
   const store = await loadCandidates(repo);
   if (!store || store.candidates.length === 0) {
     throw new Error('no verified candidates; run "doki mine --verify --test-command <cmd>" first');
@@ -65,12 +68,14 @@ export async function addManualTask(repo: string, input: ManualTaskInput): Promi
     ...(input.module ? { module: input.module } : {}),
     ...(input.id ? { id: input.id } : {}),
   });
-  const existing = await loadDraft(repo);
-  const entries = existing && Array.isArray((existing as Draft).entries) ? (existing as Draft).entries : [];
+  const existing = (await loadDraft(repo)) as Partial<Draft> | undefined;
+  if (existing !== undefined && (typeof existing !== 'object' || existing === null || !Array.isArray(existing.entries))) {
+    throw new Error('the draft file is malformed; fix .doki/draft.json before adding tasks');
+  }
   const draft: Draft = {
     version: 1,
-    createdAt: (existing as Draft | undefined)?.createdAt ?? new Date().toISOString(),
-    entries: [...entries, entry],
+    createdAt: existing?.createdAt ?? new Date().toISOString(),
+    entries: [...(existing?.entries ?? []), entry],
   };
   await saveDraft(repo, draft);
   return { entry, review: reviewDraft(draft) };
