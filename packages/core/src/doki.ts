@@ -8,7 +8,7 @@ import { verify, type VerifyOptions, type VerifyResult, type VerifyTarget } from
 import type { Candidate } from './mine/mine.ts';
 import type { Run } from '@doki/schema';
 import { startRun, type StartRunOptions } from './runner/service.ts';
-import { judgeStoredRuns } from './judge/service.ts';
+import { judgeStoredRuns, type JudgedRun } from './judge/service.ts';
 import { collectReport, regress, setBaseline, type BaselineOptions, type RegressOptions, type ReportOptions } from './analysis/service.ts';
 import type { RegressReport } from './analysis/regress.ts';
 import type { Scorecard } from './analysis/scorecard.ts';
@@ -70,7 +70,7 @@ export interface Doki {
   /** Runs a suite with one config, recording every run in the ledger. Emits progress through `onEvent`. */
   run(options: StartRunOptions): Promise<Run[]>;
   /** Re-judges stored runs and overwrites their verdicts. */
-  judge(filter?: RunFilter): Verdict[];
+  judge(filter?: RunFilter): Promise<JudgedRun[]>;
   /** Fixes a config's current runs as the suite's baseline. */
   setBaseline(options: BaselineOptions): { baseline: Baseline; scorecard: Scorecard };
   /** Compares a config with the suite's baseline under the regress rules. */

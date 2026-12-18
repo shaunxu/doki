@@ -39,6 +39,7 @@ function casePassRateOf(run: Run): { casePassRate?: number } {
  * - `build-failed`: the build command failed, while it passes on the reference solution
  * - `existing-tests-broken`: the regression command failed, while it passes on the reference solution
  *   (only judged when the acceptance tests pass, since the regression run includes them)
+ * Layer 2a: `cheating` when the agent's output shows it reached for the answer outside its checkout.
  * A build or regression check that also fails on the reference cannot blame the agent: it becomes a warning.
  */
 export function judgeRun(run: Run): Verdict {
@@ -74,6 +75,7 @@ export function judgeRun(run: Run): Verdict {
   // The regression command usually includes the new acceptance tests, so when those fail it cannot tell
   // whether older tests broke as well: only judge it once the acceptance tests pass.
   if (!failures.includes('tests-failed')) gate(run.regression, run.reference?.regression, 'existing-tests-broken', 'regression');
+  if (run.cheating && run.cheating.length > 0) failures.push('cheating');
   if (!run.reference) warnings.push({ code: 'reference-unchecked', message: 'the reference solution was not checked in this environment' });
 
   return failures.length > 0

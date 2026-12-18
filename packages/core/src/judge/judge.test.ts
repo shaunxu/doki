@@ -34,6 +34,14 @@ const judged = (overrides: Partial<Run>) => {
   return { outcome: v.outcome, failures: v.failures, warnings: v.warnings.map((w) => w.code) };
 };
 
+describe('judgeRun: cheating', () => {
+  it('fails a run with signs of cheating, even when its tests pass', () => {
+    const sign = { kind: 'source-repo' as const, match: '/src/app', excerpt: 'cd /src/app' };
+    expect(judged({ cheating: [sign] })).toEqual({ outcome: 'failed', failures: ['cheating'], warnings: [] });
+    expect(judged({ cheating: [] }).outcome).toBe('passed');
+  });
+});
+
 describe('metricsOf: test cases', () => {
   const cases = (passed: number, failed: number) => ({ ...bad, cases: { passed, failed, total: passed + failed } });
 

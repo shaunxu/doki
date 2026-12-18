@@ -8,6 +8,7 @@ import { copyFilesFromCommit, createIsolatedCheckout } from '../git/isolated.ts'
 import { existingPaths } from '../git/worktree.ts';
 import { judgeRun } from '../judge/judge.ts';
 import { parseTestCounts } from '../judge/test-counts.ts';
+import { findCheatingSigns, secretsOf } from '../judge/cheating.ts';
 import type { Ledger } from '../ledger/ledger.ts';
 import { RUN_ARTIFACTS, newRunId } from '../ledger/paths.ts';
 import { taskPrompt } from '../suite/prompt.ts';
@@ -57,6 +58,15 @@ async function readReport(adapter: AgentAdapter, traceFile: string): Promise<Age
   } catch {
     // Metrics are best effort: an unparseable trace must not lose the run.
     return {};
+  }
+}
+
+/** Signs of cheating in the agent's output; undefined when the check itself fails, so the run is not lost. */
+async function detectCheating(repo: string, baseCommit: string, traceFile: string): Promise<Run['cheating']> {
+  try {
+    return findCheatingSigns(await readFile(traceFile, 'utf8'), await secretsOf(repo, baseCommit));
+  } catch {
+    return undefined;
   }
 }
 
@@ -278,6 +288,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
       return finish('error', { error: `cannot start ${invocation.command}: ${(error as Error).message}` });
     }
     const reported = await readReport(ctx.adapter, artifact(RUN_ARTIFACTS.trace));
+    const cheating = await detectCheating(ledger.repo, task.baseCommit, artifact(RUN_ARTIFACTS.trace));
     // A host can exit 0 yet report failure (e.g. it hit its turn limit).
     if (reported.error !== undefined && status === 'completed') status = 'failed';
 
@@ -319,6 +330,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
       ...(exitCode !== undefined ? { exitCode } : {}),
       ...(agentDurationMs !== undefined ? { agentDurationMs } : {}),
       ...reportedMetrics(reported),
+      ...(cheating ? { cheating } : {}),
       acceptance: { exitCode: tests.exitCode, timedOut: tests.timedOut, durationMs: tests.durationMs, ...casesOf(tests.output) },
       ...(build ? { build } : {}),
       ...(regression ? { regression } : {}),

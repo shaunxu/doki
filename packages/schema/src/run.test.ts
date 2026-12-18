@@ -30,6 +30,13 @@ describe('run', () => {
     if (!off.ok) expect(off.issues.map((i) => i.path)).toEqual(['acceptance.cases.total', 'reference.acceptanceCases']);
   });
 
+  it('accepts signs of cheating of known kinds', () => {
+    const sign = { kind: 'later-commit', match: 'abc1234', excerpt: 'git show abc1234' };
+    expect(validateRun({ ...run, cheating: [sign] }).ok).toBe(true);
+    expect(validateRun({ ...run, cheating: [] }).ok).toBe(true);
+    expect(validateRun({ ...run, cheating: [{ ...sign, kind: 'guess' }] }).ok).toBe(false);
+  });
+
   it('accepts a full run', () => {
     expect(validateRun(run)).toEqual({ ok: true, value: run });
   });
