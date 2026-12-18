@@ -1,14 +1,19 @@
 import type { Difficulty, TaskType } from '@doki/schema';
 
-export const FILE_KINDS = ['source', 'test', 'docs', 'ci', 'dependency', 'generated', 'binary'] as const;
+export const FILE_KINDS = ['source', 'test', 'test-support', 'docs', 'ci', 'dependency', 'generated', 'binary'] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
 
-const TEST_PATTERNS = [
-  /(^|\/)(test|tests|__tests__|spec|specs)\//,
-  /\.(test|spec)\.[^./]+$/,
-  /_test\.[^./]+$/,
-  /(^|\/)test_[^/]+\.py$/,
-  /Tests?\.(java|kt|cs|swift)$/,
+/** Test files by name, wherever they live. */
+const TEST_FILE_PATTERNS = [/\.(test|spec)\.[^./]+$/, /_test\.[^./]+$/, /(^|\/)test_[^/]+\.py$/, /Tests?\.(java|kt|cs|swift)$/];
+/** Anything else under a test directory. */
+const TEST_DIR_PATTERN = /(^|\/)(test|tests|__tests__|spec|specs)\//;
+/**
+ * Data the tests read but that is not a test itself: fixtures, snapshots, mocks. It belongs to the
+ * acceptance tests (copied in with them, hidden from the agent) and is never passed to the test command.
+ */
+export const TEST_SUPPORT_PATTERNS: readonly RegExp[] = [
+  /(^|\/)(fixtures?|__fixtures__|__snapshots__|__mocks__|testdata|test-data|test_data)\//,
+  /\.snap$/,
 ];
 const DOC_PATTERNS = [/\.(md|mdx|rst|adoc|txt)$/i, /(^|\/)docs?\//, /(^|\/)(LICENSE|CHANGELOG|AUTHORS)[^/]*$/i];
 const CI_PATTERNS = [/(^|\/)\.(github|gitlab|circleci|husky)\//, /(^|\/)\.gitlab-ci\.yml$/, /(^|\/)Jenkinsfile$/];
@@ -31,16 +36,39 @@ const GENERATED_PATTERNS = [
   /\.(generated|gen)\.[^./]+$/,
   /\.pb\.go$/,
   /_pb2(_grpc)?\.py$/,
-  /\.snap$/,
 ];
 
-/** Classifies a changed path. `binary` is decided by the caller from numstat. */
-export function classifyFile(path: string): Exclude<FileKind, 'binary'> {
+/**
+ * A glob for extra test-support paths (from `testSupport` in doki.config) as a regular expression:
+ * `*` matches within one path segment, `**` across segments, `?` one character; the whole path must match.
+ */
+export function globToRegExp(glob: string): RegExp {
+  let source = '';
+  for (let i = 0; i < glob.length; i++) {
+    const ch = glob[i]!;
+    if (ch === '*' && glob[i + 1] === '*') {
+      const slash = glob[i + 2] === '/';
+      source += slash ? '(?:.*/)?' : '.*';
+      i += slash ? 2 : 1;
+    } else if (ch === '*') source += '[^/]*';
+    else if (ch === '?') source += '[^/]';
+    else source += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${source}$`);
+}
+
+/**
+ * Classifies a changed path. `binary` is decided by the caller from numstat.
+ * `extraSupport` adds test-support patterns, e.g. from `globToRegExp`.
+ */
+export function classifyFile(path: string, extraSupport: readonly RegExp[] = []): Exclude<FileKind, 'binary'> {
   const base = path.slice(path.lastIndexOf('/') + 1);
   if (DEPENDENCY_FILES.has(base)) return 'dependency';
+  if (TEST_FILE_PATTERNS.some((p) => p.test(path))) return 'test';
+  if (TEST_SUPPORT_PATTERNS.some((p) => p.test(path)) || extraSupport.some((p) => p.test(path))) return 'test-support';
   if (GENERATED_PATTERNS.some((p) => p.test(path))) return 'generated';
   if (CI_PATTERNS.some((p) => p.test(path))) return 'ci';
-  if (TEST_PATTERNS.some((p) => p.test(path))) return 'test';
+  if (TEST_DIR_PATTERN.test(path)) return 'test';
   if (DOC_PATTERNS.some((p) => p.test(path))) return 'docs';
   return 'source';
 }

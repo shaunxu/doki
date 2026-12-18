@@ -12,6 +12,7 @@ function printReview(io: CliIO, review: DraftReview): void {
     const meta = task ? `  ${task.type} / ${task.difficulty}${task.module ? ` / ${task.module}` : ''}` : '';
     io.out(`${String(i + 1).padStart(3)}. ${mark} ${item.id}${meta}`);
     if (task) io.out(`       ${task.prompt.split('\n')[0]}`);
+    if (task?.supportFiles?.length) io.out(`       test data: ${task.supportFiles.join(', ')}`);
     for (const file of task?.interface ?? []) {
       const names = file.declarations.length;
       io.out(`       interface: ${file.path}${file.newFile ? ' (new file)' : ''}, ${names} declaration${names === 1 ? '' : 's'}`);
@@ -78,7 +79,8 @@ export function registerSuite(program: Command, { io, adapters }: CliContext): v
         id?: string;
       }) => {
         const doki = createDoki({ repo: opts.repo, adapters });
-        const testCommand = opts.testCommand ?? (await doki.projectConfig())?.config.testCommand;
+        const project = (await doki.projectConfig())?.config;
+        const testCommand = opts.testCommand ?? project?.testCommand;
         if (!testCommand) program.error('error: needs --test-command or testCommand in doki.config.ts', { exitCode: 2 });
         const { entry, review } = await doki.addTask({
           commit: opts.commit,
@@ -89,6 +91,7 @@ export function registerSuite(program: Command, { io, adapters }: CliContext): v
           ...(opts.difficulty ? { difficulty: opts.difficulty } : {}),
           ...(opts.module ? { module: opts.module } : {}),
           ...(opts.id ? { id: opts.id } : {}),
+          ...(project?.testSupport ? { testSupport: project.testSupport } : {}),
         });
         io.out(`Added ${entry.task.id} to the draft`);
         const item = review.items.find((i) => i.id === entry.task.id);

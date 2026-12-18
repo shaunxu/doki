@@ -35,6 +35,31 @@ describe('mine', () => {
     ]);
   });
 
+  it('treats fixtures and snapshots as test support, binary or not, plus configured globs', async () => {
+    const r = await setup();
+    await r.commit({
+      message: 'feat(parse): read recorded output',
+      files: {
+        'src/parse.ts': lines(20),
+        'src/parse.test.ts': lines(10),
+        'src/fixtures/out.jsonl': lines(200),
+        'src/fixtures/logo.bin': 'PNG\0\x01\x02',
+        'golden/expected.txt': lines(5),
+      },
+    });
+    const result = await mine(r.path, { testSupport: ['golden/**'] });
+    const c = find(result, 'feat(parse): read recorded output');
+    expect(c.files.map((f) => [f.path, f.kind])).toEqual([
+      ['golden/expected.txt', 'test-support'],
+      ['src/fixtures/logo.bin', 'test-support'],
+      ['src/fixtures/out.jsonl', 'test-support'],
+      ['src/parse.test.ts', 'test'],
+      ['src/parse.ts', 'source'],
+    ]);
+    // Test data does not count towards the size of the change.
+    expect(c).toMatchObject({ lines: 30, fileCount: 2, excluded: [] });
+  });
+
   it('applies each exclusion rule', async () => {
     const r = await setup();
     await r.commit({ message: 'feat: add search without tests', files: { 'src/search.ts': lines(30) } });

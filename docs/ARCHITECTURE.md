@@ -78,10 +78,10 @@ doki/
 | `util/` | 通用工具：规范化 JSON、SHA-256、配置内容哈希 | 已建 |
 | `ledger/` | 账本：`.doki/` 下的 JSON 文件（题目集、配置、Run、Verdict）与 `.doki/runs/<id>/` 产出目录 | 已建 |
 | `config/` | 项目配置：查找、加载、校验 `doki.config.ts`（或 .mts/.js/.mjs/.json）；`doki init` | 已建 |
-| `mine/` | 从 git 历史筛选候选题：文件分类、筛选规则、任务类型和难度的初步判断 | 已建 |
+| `mine/` | 从 git 历史筛选候选题：文件分类（源码、测试、测试数据等）、筛选规则、任务类型和难度的初步判断 | 已建 |
 | `verify/` | fail-to-pass 验证：在临时 worktree 中先确认原 commit 稳定通过，再确认父 commit + 新测试失败 | 已建 |
 | `suite/` | 题目集：分层挑选、题面草稿与泄露检查、接口说明提取、手工录入、草稿校验、版本管理 | 已建 |
-| `runner/` | 调度运行：每次 Run 一个只含父 commit 历史的独立仓库（Agent 无法从 git 中看到答案），执行适配器给出的命令，Agent 结束后才放入验收测试 | 已建（Docker 隔离计划中） |
+| `runner/` | 调度运行：每次 Run 一个只含父 commit 历史的独立仓库（Agent 无法从 git 中看到答案），执行适配器给出的命令，Agent 结束后才放入验收测试及其测试数据 | 已建（Docker 隔离计划中） |
 | `judge/` | 评判：第 1 层门槛与第 3 层指标（`judgeRun` 纯函数）；重新评判已记录的 Run | 已建 |
 | `analysis/` | 成绩单（通过率、全稳定题、平均费用和耗时、按任务类型拆分）、基线、达标判定、报表数据（`collectReport`） | 已建 |
 | `events/` | 进度事件（`RunEvent`），供各界面显示实时进度 | 已建 |
@@ -184,6 +184,7 @@ doki/
 export default {
   testCommand: "pnpm test {files}",       // {files} 展开为题目的测试文件
   setupCommand: "pnpm install --frozen-lockfile",
+  testSupport: ["golden/**"],             // 可选：在内置规则之外，额外视为测试数据的路径（glob）
   buildCommand: "pnpm build",             // 可选：构建失败判为失败
   regressionCommand: "pnpm test",         // 可选：项目原有测试被改坏判为失败
   repeat: 3,                              // doki run 每题的次数
@@ -217,6 +218,8 @@ export default {
 | `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 及其 Verdict 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义 |
 
 题面确认采用“编辑文件”的方式：core 不读取输入，交互式确认以后可以由 TUI 或 Web 界面在同一套 API 上实现。
+
+**测试数据**：测试读取的样例文件（fixtures、快照、mock、testdata）属于验收测试的一部分。`mine` 把匹配以下规则的改动文件归为 `test-support`：路径中含 `fixture/`、`fixtures/`、`__fixtures__/`、`__snapshots__/`、`__mocks__/`、`testdata/`、`test-data/`、`test_data/` 目录，或以 `.snap` 结尾（二进制文件也算）；`doki.config` 的 `testSupport` 可追加 glob（`*` 匹配单段路径，`**` 跨段）。文件名本身是测试的（如 `*.test.ts`）仍算测试。测试数据存入 `Task.supportFiles`，与测试文件一样：fail-to-pass 验证时随测试放进父 commit，运行时在 Agent 结束后才放入，Agent 看不到；它们不计入改动规模，也不传给测试命令的 `{files}`。
 
 **接口说明**（`suite/interface.ts`）：`suite draft` 和 `suite add` 为每道题提取验收测试依赖的接口，存入 `Task.interface`（每个文件的路径、是否新文件、声明列表）。规则：
 

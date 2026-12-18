@@ -2,6 +2,7 @@ import type { Difficulty, TaskType } from '@doki/schema';
 import { git } from '../git/git.ts';
 import {
   classifyFile,
+  globToRegExp,
   guessDifficulty,
   guessTaskType,
   hasUsableDescription,
@@ -28,6 +29,8 @@ export interface MineOptions {
   /** Revision to walk from. Defaults to HEAD. */
   rev?: string;
   thresholds?: Partial<MineThresholds>;
+  /** Extra globs for files the tests read (fixtures, snapshots, ...), on top of the built-in patterns. */
+  testSupport?: readonly string[];
 }
 
 export const EXCLUSION_REASONS = [
@@ -87,7 +90,7 @@ export function toGitDate(input: string): string {
 const RECORD = '\x1e';
 const FIELD = '\x1f';
 
-function parseNumstat(text: string): ChangedFile[] {
+function parseNumstat(text: string, support: readonly RegExp[]): ChangedFile[] {
   const files: ChangedFile[] = [];
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
@@ -95,9 +98,11 @@ function parseNumstat(text: string): ChangedFile[] {
     const path = rest.join('\t');
     if (!path) continue;
     const binary = added === '-' || removed === '-';
+    const kind = classifyFile(path, support);
     files.push({
       path,
-      kind: binary ? 'binary' : classifyFile(path),
+      // Binary fixtures (images, archives) still travel with the tests.
+      kind: binary && kind !== 'test-support' ? 'binary' : kind,
       added: binary ? 0 : Number(added),
       removed: binary ? 0 : Number(removed),
     });
@@ -148,18 +153,27 @@ export async function mine(repo: string, options: MineOptions = {}): Promise<Min
   if (options.since) args.push(`--since=${toGitDate(options.since)}`);
   if (options.until) args.push(`--until=${toGitDate(options.until)}`);
   args.push(options.rev ?? 'HEAD', '--');
-  const candidates = parseLog(await git(repo, args), { ...DEFAULT_THRESHOLDS, ...options.thresholds });
+  const candidates = parseLog(await git(repo, args), { ...DEFAULT_THRESHOLDS, ...options.thresholds }, options.testSupport);
   return { scanned: candidates.length, candidates };
 }
 
 /** One commit evaluated like `mine` does, e.g. for a task entered by hand. */
-export async function inspectCommit(repo: string, rev: string, thresholds?: Partial<MineThresholds>): Promise<Candidate> {
-  const [candidate] = parseLog(await git(repo, ['log', '-1', ...LOG_ARGS, rev, '--']), { ...DEFAULT_THRESHOLDS, ...thresholds });
+export async function inspectCommit(
+  repo: string,
+  rev: string,
+  options: Pick<MineOptions, 'thresholds' | 'testSupport'> = {},
+): Promise<Candidate> {
+  const [candidate] = parseLog(
+    await git(repo, ['log', '-1', ...LOG_ARGS, rev, '--']),
+    { ...DEFAULT_THRESHOLDS, ...options.thresholds },
+    options.testSupport,
+  );
   if (!candidate) throw new Error(`unknown commit "${rev}"`);
   return candidate;
 }
 
-function parseLog(output: string, thresholds: MineThresholds): Candidate[] {
+function parseLog(output: string, thresholds: MineThresholds, testSupport: readonly string[] = []): Candidate[] {
+  const support = testSupport.map(globToRegExp);
   const candidates: Candidate[] = [];
   for (const record of output.split(RECORD)) {
     if (!record.trim()) continue;
@@ -173,7 +187,7 @@ function parseLog(output: string, thresholds: MineThresholds): Candidate[] {
           date: date ?? '',
           subject: subject ?? '',
           body: (body ?? '').trim(),
-          files: parseNumstat(numstat ?? ''),
+          files: parseNumstat(numstat ?? '', support),
         },
         thresholds,
       ),

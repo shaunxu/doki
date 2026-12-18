@@ -82,6 +82,7 @@ export function entryFromCandidate(candidate: VerifiedCandidate, iface: TaskInte
       ...(module ? { module } : {}),
       ...(iface.length > 0 ? { interface: iface } : {}),
       testFiles: candidate.verification.testFiles,
+      ...(candidate.verification.supportFiles?.length ? { supportFiles: candidate.verification.supportFiles } : {}),
       testCommand: candidate.verification.testCommand,
     },
     origin: {
@@ -107,6 +108,7 @@ export interface ManualEntryInput {
   module?: string;
   id?: string;
   interface?: TaskInterface[];
+  supportFiles?: string[];
 }
 
 export function manualEntry(input: ManualEntryInput): DraftEntry {
@@ -121,6 +123,7 @@ export function manualEntry(input: ManualEntryInput): DraftEntry {
       ...(input.module ? { module: input.module } : {}),
       ...(input.interface && input.interface.length > 0 ? { interface: input.interface } : {}),
       testFiles: input.testFiles,
+      ...(input.supportFiles?.length ? { supportFiles: input.supportFiles } : {}),
       testCommand: input.testCommand,
     },
     origin: { subject: input.subject, date: input.date, draftPrompt: '', changedFiles: input.changedFiles, manual: true },

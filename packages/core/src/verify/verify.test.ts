@@ -59,6 +59,22 @@ describe('verify', () => {
     expect(result.rejection?.reason).toBe('passes-without-fix');
   });
 
+  it('drops the test data in with the tests on the old code', async () => {
+    const { r, parent } = await setup();
+    // The test only checks the fixture, so it passes on the old code as soon as the fixture is there.
+    const readsFixture = "const fs = require('node:fs'); process.exit(fs.readFileSync('test/fixtures/sum.txt', 'utf8') === '3' ? 0 : 1);\n";
+    const weak = await r.commit({
+      message: 'fix: add numbers correctly',
+      files: { 'src/add.cjs': addV2, 'test/add.test.cjs': readsFixture, 'test/fixtures/sum.txt': '3' },
+    });
+    const files = [...target(weak, parent).files, { path: 'test/fixtures/sum.txt', kind: 'test-support' as const }];
+    const result = await verifyCandidate(r.path, { commit: weak, parent, files }, { testCommand: TEST_COMMAND, repeat: 1 });
+    expect(result.rejection?.reason).toBe('passes-without-fix');
+    expect(result.supportFiles).toEqual(['test/fixtures/sum.txt']);
+    // Only the tests go to the test command.
+    expect(result.testCommand).toBe('for f in test/add.test.cjs; do node "$f" || exit 1; done');
+  });
+
   it('rejects flaky tests', async () => {
     const { r, parent } = await setup();
     const c = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': flakyTest } });

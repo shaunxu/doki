@@ -52,6 +52,8 @@ export interface VerifyResult {
   parent: string | undefined;
   /** Test files taken from the reference commit. */
   testFiles: string[];
+  /** Files the tests read (fixtures, snapshots, ...) taken from the reference commit with them. Absent in results stored by older versions. */
+  supportFiles?: string[];
   /** The test command with `{files}` filled in. */
   testCommand: string;
   accepted: boolean;
@@ -87,8 +89,9 @@ export async function verifyCandidate(repo: string, target: VerifyTarget, option
   if (!Number.isInteger(repeat) || repeat < 1) throw new RangeError(`repeat must be a positive integer, got ${repeat}`);
   if (!(timeoutMs > 0)) throw new RangeError(`timeoutMs must be positive, got ${timeoutMs}`);
   const declared = target.files.filter((f) => f.kind === 'test').map((f) => f.path);
+  const support = await existingPaths(repo, target.commit, target.files.filter((f) => f.kind === 'test-support').map((f) => f.path));
   const attempts: VerifyAttempt[] = [];
-  const base = { commit: target.commit, parent: target.parent, attempts };
+  const base = { commit: target.commit, parent: target.parent, supportFiles: support, attempts };
   const reject = (reason: VerifyRejection, detail: string, testFiles: string[] = declared, testCommand = options.testCommand) => ({
     ...base,
     testFiles,
@@ -146,10 +149,10 @@ export async function verifyCandidate(repo: string, target: VerifyTarget, option
       return reject('flaky', `tests passed ${passes} of ${repeat} times on the reference commit`, testFiles, testCommand);
     }
 
-    // Old code, new tests: they must fail, otherwise they cannot tell a fix from no fix.
+    // Old code, new tests (with the data they read): they must fail, otherwise they cannot tell a fix from no fix.
     // A timeout counts as failing here: the bug being fixed may well be a hang.
     await worktree.checkout(parent);
-    await git(worktree.path, ['checkout', target.commit, '--', ...testFiles]);
+    await git(worktree.path, ['checkout', target.commit, '--', ...testFiles, ...support]);
     const before = await run('base', testCommand, timeoutMs);
     if (before.exitCode === 0) {
       return reject('passes-without-fix', 'tests already pass on the parent commit, so they cannot detect the change', testFiles, testCommand);

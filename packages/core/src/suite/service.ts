@@ -1,5 +1,6 @@
 import { SUITE_NAME_PATTERN, type Difficulty, type Suite, type TaskType } from '@doki/schema';
 import { openLedger } from '../ledger/ledger.ts';
+import { existingPaths } from '../git/worktree.ts';
 import { inspectCommit, type Candidate } from '../mine/mine.ts';
 import type { VerifyResult } from '../verify/verify.ts';
 import { draftSuite, manualEntry, nextSuiteVersion, reviewDraft, type Draft, type DraftEntry, type DraftReview } from './draft.ts';
@@ -59,11 +60,13 @@ export interface ManualTaskInput {
   difficulty?: Difficulty;
   module?: string;
   id?: string;
+  /** Extra test-support globs (from doki.config), on top of the built-in patterns. */
+  testSupport?: readonly string[];
 }
 
 /** Adds a hand-picked task to the draft (creating the draft if needed). Type and difficulty default to mine's guesses. */
 export async function addManualTask(repo: string, input: ManualTaskInput): Promise<{ entry: DraftEntry; review: DraftReview }> {
-  const info = await inspectCommit(repo, input.commit);
+  const info = await inspectCommit(repo, input.commit, input.testSupport ? { testSupport: input.testSupport } : {});
   if (!info.parent) throw new Error(`commit ${input.commit} has no parent to start from`);
   const entry = manualEntry({
     commit: info.commit,
@@ -73,6 +76,7 @@ export async function addManualTask(repo: string, input: ManualTaskInput): Promi
     changedFiles: info.files.map((f) => f.path),
     prompt: input.prompt,
     testFiles: input.testFiles,
+    supportFiles: await existingPaths(repo, info.commit, info.files.filter((f) => f.kind === 'test-support').map((f) => f.path)),
     testCommand: input.testCommand,
     type: input.type ?? info.type,
     difficulty: input.difficulty ?? info.difficulty,

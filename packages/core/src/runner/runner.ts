@@ -274,7 +274,8 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
     await writeFile(artifact(RUN_ARTIFACTS.diff), diff ? `${diff}\n` : '');
 
     ctx.emit({ type: 'run-phase', runId, phase: 'tests' });
-    const testFiles = await existingPaths(ledger.repo, task.referenceCommit, task.testFiles);
+    // Tests and the data they read, as of the reference commit; any edits the agent made to them are overwritten.
+    const testFiles = await existingPaths(ledger.repo, task.referenceCommit, [...task.testFiles, ...(task.supportFiles ?? [])]);
     await copyFilesFromCommit(ledger.repo, task.referenceCommit, testFiles, worktree.path);
     const tests = await runShell(task.testCommand, {
       cwd: worktree.path,

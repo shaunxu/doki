@@ -4,6 +4,7 @@ import { validateProjectConfig, type ProjectConfig } from './index.ts';
 const full: ProjectConfig = {
   testCommand: 'pnpm vitest run {files}',
   setupCommand: 'pnpm install --frozen-lockfile',
+  testSupport: ['golden/**'],
   repeat: 3,
   timeouts: { agent: 30, test: 10, setup: 15 },
   agents: [
@@ -16,6 +17,12 @@ describe('project config', () => {
   it('accepts a full and an empty config', () => {
     expect(validateProjectConfig(full).ok).toBe(true);
     expect(validateProjectConfig({}).ok).toBe(true);
+  });
+
+  it('rejects empty test-support globs', () => {
+    const result = validateProjectConfig({ testSupport: ['ok/**', ''] });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.map((i) => i.path)).toEqual(['testSupport[1]']);
   });
 
   it('points at the offending fields', () => {

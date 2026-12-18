@@ -53,7 +53,7 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
       if (opts.maxFiles !== undefined) thresholds.maxFiles = opts.maxFiles;
 
       const doki = createDoki({ repo: opts.repo, adapters });
-      const project = opts.verify ? (await doki.projectConfig())?.config : undefined;
+      const project = (await doki.projectConfig())?.config;
       const testCommand = opts.testCommand ?? project?.testCommand;
       const setupCommand = opts.setup ?? project?.setupCommand;
       const timeoutSeconds = opts.timeout ?? (project?.timeouts?.test !== undefined ? project.timeouts.test * 60 : 600);
@@ -64,6 +64,7 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
         since: opts.since,
         ...(opts.until ? { until: opts.until } : {}),
         thresholds,
+        ...(project?.testSupport ? { testSupport: project.testSupport } : {}),
       });
 
       const kept = result.candidates.filter((c) => c.excluded.length === 0);
