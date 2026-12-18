@@ -34,6 +34,9 @@ describe('classify', () => {
     ['pkg/parse/testdata/in.txt', 'test-support'],
     ['src/__mocks__/fs.ts', 'test-support'],
     ['tests/__fixtures__/a.py', 'test-support'],
+    ['vendor/lib/parse_test.go', 'generated'],
+    ['dist/add.test.js', 'generated'],
+    ['node_modules/x/__snapshots__/a.snap', 'generated'],
   ])('classifies %s as %s', (path, kind) => {
     expect(classifyFile(path)).toBe(kind);
   });

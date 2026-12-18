@@ -64,10 +64,10 @@ export function globToRegExp(glob: string): RegExp {
 export function classifyFile(path: string, extraSupport: readonly RegExp[] = []): Exclude<FileKind, 'binary'> {
   const base = path.slice(path.lastIndexOf('/') + 1);
   if (DEPENDENCY_FILES.has(base)) return 'dependency';
-  if (TEST_FILE_PATTERNS.some((p) => p.test(path))) return 'test';
-  if (TEST_SUPPORT_PATTERNS.some((p) => p.test(path)) || extraSupport.some((p) => p.test(path))) return 'test-support';
   if (GENERATED_PATTERNS.some((p) => p.test(path))) return 'generated';
   if (CI_PATTERNS.some((p) => p.test(path))) return 'ci';
+  if (TEST_FILE_PATTERNS.some((p) => p.test(path))) return 'test';
+  if (TEST_SUPPORT_PATTERNS.some((p) => p.test(path)) || extraSupport.some((p) => p.test(path))) return 'test-support';
   if (TEST_DIR_PATTERN.test(path)) return 'test';
   if (DOC_PATTERNS.some((p) => p.test(path))) return 'docs';
   return 'source';
