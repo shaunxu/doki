@@ -1,0 +1,32 @@
+✔ adds (2.497802ms)
+✔ subtracts (0.240869ms)
+✖ multiplies wrongly (1.015331ms)
+﹣ skipped (0.130217ms) # SKIP
+ℹ tests 4
+ℹ suites 0
+ℹ pass 2
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 107.10858
+
+✖ failing tests:
+
+test at node.test.mjs:5:1
+✖ multiplies wrongly (1.015331ms)
+  AssertionError [ERR_ASSERTION]: 4 == 5
+      at TestContext.<anonymous> (file:///project/node.test.mjs:5:41)
+      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)
+      at Test.run (node:internal/test_runner/test:1432:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)
+      at Test.postRun (node:internal/test_runner/test:1572:19)
+      at Test.run (node:internal/test_runner/test:1497:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 4,
+    expected: 5,
+    operator: '==',
+    diff: 'simple'
+  }

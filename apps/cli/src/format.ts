@@ -10,12 +10,14 @@ export function duration(ms: number | undefined): string {
 }
 
 const rule = '─'.repeat(60);
+const rate = (value: number | undefined) => (value === undefined ? '-' : percent(value));
 const row = (label: string, value: string) => `${label.padEnd(14)}${value}`;
 
 function aggregateLines(a: Aggregate): string[] {
   return [
     row('Pass rate', `${percent(a.passRate)}  (${a.passedRuns}/${a.scoredRuns} scored runs${a.runs > a.scoredRuns ? `, ${a.runs - a.scoredRuns} void` : ''})`),
     row('Stable tasks', `${a.stableTasks}/${a.tasks}  (passed every time)`),
+    row('Test cases', a.avgCasePassRate === undefined ? '-' : `${percent(a.avgCasePassRate)}  (avg share of acceptance test cases passing)`),
     row('Warnings', String(a.warnings)),
     row('Avg cost', `${dollars(a.avgCostUsd)}/run`),
     row('Avg time', duration(a.avgDurationMs)),
@@ -54,6 +56,7 @@ export function formatReport(report: RegressReport): string[] {
     rule,
     row('Pass rate', vs(percent(c.passRate), percent(b.passRate), change(c.passRate, b.passRate, 'points'))),
     row('Stable tasks', vs(`${c.stableTasks}/${c.tasks}`, `${b.stableTasks}/${b.tasks}`, '')),
+    row('Test cases', vs(rate(c.avgCasePassRate), rate(b.avgCasePassRate), change(c.avgCasePassRate, b.avgCasePassRate, 'points'))),
     row('Warnings', vs(String(c.warnings), String(b.warnings), '')),
     row('Avg cost', vs(`${dollars(c.avgCostUsd)}/run`, dollars(b.avgCostUsd), change(c.avgCostUsd, b.avgCostUsd, 'ratio'))),
     row('Avg time', vs(duration(c.avgDurationMs), duration(b.avgDurationMs), change(c.avgDurationMs, b.avgDurationMs, 'ratio'))),

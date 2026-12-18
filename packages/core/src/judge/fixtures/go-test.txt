@@ -1,0 +1,17 @@
+=== RUN   TestAdds
+--- PASS: TestAdds (0.00s)
+=== RUN   TestSubtracts
+=== RUN   TestSubtracts/small
+=== RUN   TestSubtracts/large
+--- PASS: TestSubtracts (0.00s)
+    --- PASS: TestSubtracts/small (0.00s)
+    --- PASS: TestSubtracts/large (0.00s)
+=== RUN   TestMultiplies
+    math_test.go:14: got 4, want 5
+--- FAIL: TestMultiplies (0.00s)
+=== RUN   TestSkipped
+    math_test.go:18: not ready
+--- SKIP: TestSkipped (0.00s)
+FAIL
+FAIL	example.com/math	0.002s
+FAIL

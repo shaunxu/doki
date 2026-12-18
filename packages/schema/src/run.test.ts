@@ -22,6 +22,14 @@ const run: Run = {
 };
 
 describe('run', () => {
+  it('accepts test case counts and rejects inconsistent ones', () => {
+    const counted = { ...run, acceptance: { ...run.acceptance!, cases: { passed: 3, failed: 1, total: 4 } }, reference: { acceptance: true, acceptanceCases: 4 } };
+    expect(validateRun(counted).ok).toBe(true);
+    const off = validateRun({ ...counted, acceptance: { ...counted.acceptance, cases: { passed: 3, failed: 1, total: 5 } }, reference: { acceptance: true, acceptanceCases: -1 } });
+    expect(off.ok).toBe(false);
+    if (!off.ok) expect(off.issues.map((i) => i.path)).toEqual(['acceptance.cases.total', 'reference.acceptanceCases']);
+  });
+
   it('accepts a full run', () => {
     expect(validateRun(run)).toEqual({ ok: true, value: run });
   });

@@ -20,6 +20,7 @@ export function aggregate(results: readonly RunResult[]): Aggregate {
   const stableTasks = [...byTask.values()].filter((rs) => rs.every((r) => r.verdict.outcome === 'passed')).length;
   const avgCostUsd = average(counted.flatMap((r) => (r.verdict.metrics.costUsd !== undefined ? [r.verdict.metrics.costUsd] : [])));
   const avgDurationMs = average(counted.map((r) => r.verdict.metrics.durationMs));
+  const avgCasePassRate = average(counted.flatMap((r) => (r.verdict.metrics.casePassRate !== undefined ? [r.verdict.metrics.casePassRate] : [])));
   return {
     tasks: byTask.size,
     runs: results.length,
@@ -29,6 +30,7 @@ export function aggregate(results: readonly RunResult[]): Aggregate {
     stableTasks,
     ...(avgCostUsd !== undefined ? { avgCostUsd } : {}),
     ...(avgDurationMs !== undefined ? { avgDurationMs } : {}),
+    ...(avgCasePassRate !== undefined ? { avgCasePassRate } : {}),
     warnings: counted.reduce((n, r) => n + r.verdict.warnings.length, 0),
   };
 }
@@ -47,6 +49,7 @@ export function taskScores(results: readonly RunResult[]): TaskScore[] {
       scoredRuns: a.scoredRuns,
       passedRuns: a.passedRuns,
       passRate: a.passRate,
+      ...(a.avgCasePassRate !== undefined ? { avgCasePassRate: a.avgCasePassRate } : {}),
     };
   });
 }

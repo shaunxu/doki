@@ -140,11 +140,12 @@ doki/
   构建或回归命令在标准答案上也失败时，不归咎于 Agent，只记警告（`build-fails-at-reference`、`regression-fails-at-reference`）。
 - **不计分**：标准答案预检失败，或 doki 自身没能完成 Run（`status: error`：检出、安装命令失败，或宿主无法启动）。
 - **第 3 层指标**：Agent 耗时（`agentDurationMs`，不含安装和测试）、费用、token 总数（含缓存读写）、轮次、工具调用次数，只用于比较。
+- **用例通过比例**（`casePassRate`，辅助指标）：runner 从验收测试输出的汇总行读出通过和失败的用例数（`parseTestCounts`，支持 Vitest、Jest、pytest、cargo test、`go test -v`、Mocha、node:test；跳过的用例不计），记入 `Run.acceptance.cases`；标准答案预检时的用例总数记入 `Run.reference.acceptanceCases`。比例的分母取两者中较大的一个，这样 Agent 的代码导致测试文件加载失败时，那些没跑起来的用例也算未通过。识别不了输出格式时不记录。它**不影响**通过与否的判定，只用来看出“全错”和“接近做对”的差别。`doki judge` 重新评判旧 Run 时会从 `test.log`、`reference.log` 补读用例数（不改写 Run）。
 - 第 2 层（改动质量）和 2a（作弊检测）尚未实现。验收测试在 Agent 结束后才放入并覆盖 Agent 对它们的修改，已防止最直接的作弊方式。
 
 ### 基线与达标判定
 
-- **成绩单**（`buildScorecard`）：一个配置在一个题目集版本上的结果。只取该配置最新版本（按配置哈希）的 Run；通过率、平均费用和耗时只统计计分的 Run（`void` 除外）；“全稳定题”指计分的 Run 全部通过的题；按任务类型拆分。
+- **成绩单**（`buildScorecard`）：一个配置在一个题目集版本上的结果。只取该配置最新版本（按配置哈希）的 Run；通过率、平均费用和耗时只统计计分的 Run（`void` 除外）；平均用例通过比例只统计计分且读到用例数的 Run；“全稳定题”指计分的 Run 全部通过的题；按任务类型拆分。成绩单和 `doki regress` 输出显示平均用例通过比例（后者与基线对比），但它不参与达标判定。
 - **基线**：`doki baseline set --suite <name[@vN]> --config <id>` 把该配置当前的 Run 固定为题目集的基线，存在 `.doki/baselines/<suite>.json`（记录 Run id，之后新增的 Run 不影响基线）。每个题目集一个基线。基线引用本地的 Run，所以和 `runs/` 一样不提交。
 - **达标判定**：`doki regress --suite <name> --config <id>` 在基线的题目集版本上比较，只比较两边都有计分 Run 的题。和基线是同一配置时，只用基线之后的新 Run。规则（`doki.config` 的 `regress`，可被命令行参数覆盖）：
 
@@ -161,7 +162,7 @@ doki/
 `doki report` 把 `collectReport` 汇总的数据（每个题目集版本上每个配置的成绩单，配置只取最新版本的 Run）交给 `@doki/report` 的 `renderReport`，写出 `.doki/report.html`（`--out` 可改，`--open` 用默认浏览器打开，`--json` 输出数据）。
 
 - **单文件、离线**：内联 CSS 和 SVG，不含脚本，不访问网络；支持浅色和深色模式。
-- **对比矩阵**：行为“全部”和各任务类型，列为配置，格子显示通过率、计分 Run 数、平均费用和耗时；基线配置带标记。
+- **对比矩阵**：行为“全部”和各任务类型，列为配置，格子显示通过率、计分 Run 数、平均费用和耗时，读到用例数时还显示平均用例通过比例；基线配置带标记。
 - **散点图**：横轴平均每次 Run 的费用，纵轴通过率，用 `paretoFront` 标出帕累托前沿（没有其他配置同时更便宜且更好）。没有费用数据的配置不画点，在图下注明。
 - `@doki/report` 只依赖 schema（`ReportData`、`Scorecard` 等类型在 schema 中定义），不使用 Node API，以后的 Web 界面可以直接复用。
 

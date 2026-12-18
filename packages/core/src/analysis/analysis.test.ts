@@ -31,6 +31,21 @@ const result = (t: Task, outcome: VerdictOutcome, costUsd?: number, durationMs =
 const meta = (configId: string) => ({ suite: { name: 's', version: 1 }, configId, configHash: 'c'.repeat(64) });
 const [a, b, c, d] = [task('a'), task('b'), task('c', 'feature'), task('d', 'feature')];
 
+describe('buildScorecard: test cases', () => {
+  it('averages the test case pass rate over scored runs that report it', () => {
+    const withRate = (r: RunResult, casePassRate: number) => ({ ...r, verdict: { ...r.verdict, metrics: { ...r.verdict.metrics, casePassRate } } });
+    const card = buildScorecard(meta('x'), [
+      withRate(result(a, 'passed'), 1),
+      withRate(result(a, 'failed'), 0.5),
+      result(b, 'failed'),
+      withRate(result(b, 'void'), 0),
+    ]);
+    expect(card.overall.avgCasePassRate).toBe(0.75);
+    expect(card.tasks.find((t) => t.taskId === 'a')?.avgCasePassRate).toBe(0.75);
+    expect(card.tasks.find((t) => t.taskId === 'b')).not.toHaveProperty('avgCasePassRate');
+  });
+});
+
 describe('buildScorecard', () => {
   it('summarizes pass rate, stability, cost, time and warnings over scored runs', () => {
     const card = buildScorecard(meta('x'), [

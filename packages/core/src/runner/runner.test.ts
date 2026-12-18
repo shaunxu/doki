@@ -248,6 +248,16 @@ describe('runSuite', () => {
     expect(run).not.toHaveProperty('tokens');
   });
 
+  it('counts the acceptance test cases of the run and of the reference solution', async () => {
+    const { suite, ledger: l } = await setup();
+    const tap = 'node test/add.test.cjs; s=$?; echo "# pass $((1 - s))"; echo "# fail $s"; exit $s';
+    const counted = { ...suite, version: 2, tasks: [{ ...suite.tasks[0]!, testCommand: tap }] };
+    l.saveSuite(counted);
+    const [run] = await runSuite(l, { suite: counted, config, adapter: scripted('console.log("did nothing")'), repeat: 1 });
+    expect(run).toMatchObject({ acceptance: { exitCode: 1, cases: { passed: 0, failed: 1, total: 1 } }, reference: { acceptance: true, acceptanceCases: 1 } });
+    expect(l.getVerdict(run!.id)?.metrics.casePassRate).toBe(0);
+  });
+
   it('refuses a config the adapter cannot run before starting any run', async () => {
     const { suite, ledger: l } = await setup();
     const strict = fakeAdapter({ buildInvocation: () => { throw new Error('unknown param "effort"'); } });

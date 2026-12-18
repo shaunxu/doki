@@ -16,6 +16,12 @@ describe('verdict', () => {
     expect(validateVerdict({ ...passed, outcome: 'void', warnings: [{ code: 'environment', message: 'reference fails' }] }).ok).toBe(true);
   });
 
+  it('keeps the test case pass rate between 0 and 1', () => {
+    expect(validateVerdict({ ...passed, metrics: { ...passed.metrics, casePassRate: 0.5 } }).ok).toBe(true);
+    expect(validateVerdict({ ...passed, metrics: { ...passed.metrics, casePassRate: 1.5 } }).ok).toBe(false);
+    expect(validateVerdict({ ...passed, metrics: { ...passed.metrics, casePassRate: -0.1 } }).ok).toBe(false);
+  });
+
   it('rejects unknown failure reasons', () => {
     const result = validateVerdict({ ...passed, outcome: 'failed', failures: ['flaky'] });
     expect(result.ok).toBe(false);

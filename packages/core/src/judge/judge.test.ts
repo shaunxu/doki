@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Run } from '@doki/schema';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { judgeRun, metricsOf } from './judge.ts';
+import { withCountsFromLogs } from './service.ts';
 
 const ok = { exitCode: 0, timedOut: false, durationMs: 10 };
 const bad = { exitCode: 1, timedOut: false, durationMs: 10 };
@@ -29,6 +33,47 @@ const judged = (overrides: Partial<Run>) => {
   const v = judgeRun(run(overrides));
   return { outcome: v.outcome, failures: v.failures, warnings: v.warnings.map((w) => w.code) };
 };
+
+describe('metricsOf: test cases', () => {
+  const cases = (passed: number, failed: number) => ({ ...bad, cases: { passed, failed, total: passed + failed } });
+
+  it('reports the share of acceptance test cases that pass, without changing the outcome', () => {
+    const v = judgeRun(run({ acceptance: cases(3, 1), reference: { acceptance: true, acceptanceCases: 4 } }));
+    expect(v).toMatchObject({ outcome: 'failed', failures: ['tests-failed'], metrics: { casePassRate: 0.75 } });
+  });
+
+  it('measures against the reference count when tests failed to load', () => {
+    expect(metricsOf(run({ acceptance: cases(3, 1), reference: { acceptance: true, acceptanceCases: 8 } })).casePassRate).toBe(0.375);
+    expect(metricsOf(run({ acceptance: cases(3, 1) })).casePassRate).toBe(0.75);
+  });
+
+  it('leaves the figure out when the tests could not be counted', () => {
+    expect(metricsOf(run({})).casePassRate).toBeUndefined();
+    expect(metricsOf(run({ acceptance: undefined })).casePassRate).toBeUndefined();
+  });
+});
+
+describe('withCountsFromLogs', () => {
+  it('counts test cases of runs recorded before doki counted them, from their logs', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'doki-judge-'));
+    try {
+      await writeFile(join(dir, 'test.log'), '      Tests  1 failed | 2 passed (3)\n');
+      await writeFile(join(dir, 'reference.log'), '== acceptance tests: t (exit 0)\n      Tests  4 passed (4)\n\n== build: b (exit 0)\n      Tests  9 passed (9)\n');
+      const old = run({ acceptance: bad, artifacts: { diff: 'diff.patch', testLog: 'test.log', referenceLog: 'reference.log' } });
+      const filled = withCountsFromLogs(old, dir);
+      expect(filled.acceptance?.cases).toEqual({ passed: 2, failed: 1, total: 3 });
+      expect(filled.reference?.acceptanceCases).toBe(4);
+      expect(metricsOf(filled).casePassRate).toBe(0.5);
+      expect(old.acceptance).not.toHaveProperty('cases');
+      // Counts already recorded are kept; missing logs are no error.
+      const recorded = run({ acceptance: { ...bad, cases: { passed: 0, failed: 1, total: 1 } }, artifacts: { diff: 'diff.patch', testLog: 'test.log' } });
+      expect(withCountsFromLogs(recorded, dir).acceptance?.cases?.total).toBe(1);
+      expect(withCountsFromLogs(old, join(dir, 'missing'))).toEqual(old);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('judgeRun: layer 1 gates', () => {
   it('passes a clean run', () => {

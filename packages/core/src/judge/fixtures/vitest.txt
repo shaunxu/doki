@@ -1,0 +1,32 @@
+
+ RUN  v5.1.2 /project
+
+ ❯ math.test.js (4 tests | 1 failed | 1 skipped) 12ms
+   × multiplies wrongly 8ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  math.test.js > multiplies wrongly
+AssertionError: expected 4 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 4
+
+ ❯ math.test.js:4:48
+      2| test('adds', () => expect(1 + 1).toBe(2));
+      3| test('subtracts', () => expect(2 - 1).toBe(1));
+      4| test('multiplies wrongly', () => expect(2 * 2).toBe(5));
+       |                                                ^
+      5| test.skip('skipped', () => {});
+      6|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed | 1 skipped (4)
+   Start at  17:15:23
+   Duration  306ms (transform 42%, import 30%, tests 19%, worker 9%)

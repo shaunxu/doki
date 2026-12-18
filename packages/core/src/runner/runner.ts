@@ -7,6 +7,7 @@ import { git } from '../git/git.ts';
 import { copyFilesFromCommit, createIsolatedCheckout } from '../git/isolated.ts';
 import { existingPaths } from '../git/worktree.ts';
 import { judgeRun } from '../judge/judge.ts';
+import { parseTestCounts } from '../judge/test-counts.ts';
 import type { Ledger } from '../ledger/ledger.ts';
 import { RUN_ARTIFACTS, newRunId } from '../ledger/paths.ts';
 import { taskPrompt } from '../suite/prompt.ts';
@@ -140,16 +141,20 @@ interface ReferenceOutcome {
 }
 
 const LOG_LIMIT = 256 * 1024;
+/** Section name in the reference log; `referenceAcceptanceOutput` finds the section by it. */
+const ACCEPTANCE_STEP = 'acceptance tests';
 
 /** Runs setup, acceptance tests, build and regression on the reference commit in a throwaway checkout. */
 async function checkReference(repo: string, task: Task, options: RunSuiteOptions): Promise<ReferenceOutcome> {
   const signal = options.signal ? { signal: options.signal } : {};
   const log: string[] = [];
+  let acceptanceOutput = '';
   const step = async (name: string, command: string, timeoutMs: number, cwd: string): Promise<boolean> => {
     const result = await runShell(command, { cwd, timeoutMs, maxOutput: LOG_LIMIT, ...signal });
     options.signal?.throwIfAborted();
     const ended = result.timedOut ? 'timed out' : `exit ${result.exitCode}`;
     log.push(`== ${name}: ${command} (${ended})`, result.output.trimEnd(), '');
+    if (name === ACCEPTANCE_STEP) acceptanceOutput = result.output;
     return !result.timedOut && result.exitCode === 0;
   };
   let checkout;
@@ -163,7 +168,9 @@ async function checkReference(repo: string, task: Task, options: RunSuiteOptions
       return { check: { acceptance: false }, log: log.join('\n') };
     }
     const testTimeout = options.testTimeoutMs ?? 10 * MINUTE;
-    const check: ReferenceCheck = { acceptance: await step('acceptance tests', task.testCommand, testTimeout, checkout.path) };
+    const check: ReferenceCheck = { acceptance: await step(ACCEPTANCE_STEP, task.testCommand, testTimeout, checkout.path) };
+    const cases = parseTestCounts(acceptanceOutput);
+    if (cases) check.acceptanceCases = cases.total;
     if (options.buildCommand) check.build = await step('build', options.buildCommand, testTimeout, checkout.path);
     if (options.regressionCommand) check.regression = await step('regression', options.regressionCommand, testTimeout, checkout.path);
     return { check, log: log.join('\n') };
@@ -171,6 +178,11 @@ async function checkReference(repo: string, task: Task, options: RunSuiteOptions
     await checkout.remove();
   }
 }
+
+const casesOf = (output: string) => {
+  const cases = parseTestCounts(output);
+  return cases ? { cases } : {};
+};
 
 interface RunContext extends RunSuiteOptions {
   reference: ReferenceOutcome | undefined;
@@ -307,7 +319,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
       ...(exitCode !== undefined ? { exitCode } : {}),
       ...(agentDurationMs !== undefined ? { agentDurationMs } : {}),
       ...reportedMetrics(reported),
-      acceptance: { exitCode: tests.exitCode, timedOut: tests.timedOut, durationMs: tests.durationMs },
+      acceptance: { exitCode: tests.exitCode, timedOut: tests.timedOut, durationMs: tests.durationMs, ...casesOf(tests.output) },
       ...(build ? { build } : {}),
       ...(regression ? { regression } : {}),
       artifacts,
