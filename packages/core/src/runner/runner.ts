@@ -252,6 +252,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
     try {
       const agent = await runCommand(invocation.command, invocation.args, {
         cwd: worktree.path,
+        ...(invocation.env ? { env: invocation.env } : {}),
         timeoutMs: ctx.agentTimeoutMs ?? 30 * MINUTE,
         outputFile: artifact(RUN_ARTIFACTS.trace),
         ...signal,

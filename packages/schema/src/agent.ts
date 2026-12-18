@@ -76,6 +76,8 @@ export interface AgentInvocation {
   command: string;
   args: string[];
   cwd: string;
+  /** Extra environment variables for the process, on top of the environment doki runs in. */
+  env?: Record<string, string>;
 }
 
 /** What a host reported about one run, read from its raw output. Every field is optional. */

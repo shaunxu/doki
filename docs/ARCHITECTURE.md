@@ -169,13 +169,13 @@ doki/
 
 | 方法 | 作用 |
 |---|---|
-| `buildInvocation` | 返回要执行的命令。配置无法执行时（如未知参数）抛错，runner 在开始前调用一次，提前报错 |
+| `buildInvocation` | 返回要执行的命令（命令、参数、工作目录，以及可选的额外环境变量 `env`，由 runner 叠加在当前环境上传给进程）。配置无法执行时（如未知参数）抛错，runner 在开始前调用一次，提前报错 |
 | `parseOutput`（可选） | 从完整的宿主输出（`agent-output.log`）读出 token、费用、轮次、工具调用次数，以及宿主报告的失败。宿主以 0 退出但报告失败时，Run 记为 `failed`；解析出错不影响 Run，只是没有指标 |
 | `parseVersion`（可选） | 从 `<binary> --version` 的输出提取干净的版本号，记入 `Run.env.hostVersion` |
 
 **Claude Code**：`claude -p <prompt> --output-format stream-json --verbose --permission-mode <mode>`。流式输出在超时被杀时仍能统计已完成的轮次和 token（此时没有费用）。`params` 支持 `permissionMode`（默认 `acceptEdits`：可改文件，shell 命令未预先批准）、`maxTurns`、`allowedTools`，其他参数报错。`bypassPermissions` 会让 Agent 在本机执行任意命令，在 Docker 隔离完成前请谨慎使用。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
 
-**OpenCode**（v2，npm 包 `@opencode/cli`）：`opencode run --format json --standalone --archived [--model <provider/model#variant>] [--agent <name>] [--auto] -- <prompt>`。`--standalone` 让每次运行使用独立的私有服务，不共用后台服务，并行运行在不同 worktree 中互不干扰；`--archived` 让 Doki 产生的会话不出现在用户的会话列表里。JSON 输出中每个 `step_finish` 事件带有该步的 token 和费用，Doki 逐步累加，所以运行被中途杀掉时仍有已完成步骤的指标；推理 token 计入输出 token，`error` 事件记为宿主报告的失败。`params` 支持 `agent` 和 `auto`（布尔值），其他参数报错。注意 OpenCode 默认允许所有工具（包括 shell 命令），`--auto` 只影响用户配置为 "ask" 的权限；在 Docker 隔离完成前，需要限制 Agent 时请在 OpenCode 自己的配置中设置权限。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
+**OpenCode**（v2，npm 包 `@opencode/cli`）：`opencode run --format json --standalone --archived [--model <provider/model#variant>] [--agent <name>] [--auto] -- <prompt>`。`--standalone` 让每次运行使用独立的私有服务，不共用后台服务，并行运行在不同 worktree 中互不干扰；`--archived` 让 Doki 产生的会话不出现在用户的会话列表里。JSON 输出中每个 `step_finish` 事件带有该步的 token 和费用，Doki 逐步累加，所以运行被中途杀掉时仍有已完成步骤的指标；推理 token 计入输出 token，`error` 事件记为宿主报告的失败。`params` 支持 `agent`、`auto`（布尔值，加 `--auto` 自动批准未被明确拒绝的权限）和 `webSearch`（布尔值，默认 `false`），其他参数报错。OpenCode 的 `websearch` 工具需要先接入网页搜索服务，未接入时非交互运行会取消这次设置请求并报错退出，Agent 被中途打断；因此 Doki 默认通过环境变量 `OPENCODE_CONFIG_CONTENT` 叠加一层配置禁用它（不替换用户自己的 OpenCode 配置），Agent 仍可用 `webfetch` 读取已知网址。已接入搜索服务时可设 `webSearch: true`。OpenCode 默认允许 shell 命令等大部分工具；在 Docker 隔离完成前，需要限制 Agent 时请在 OpenCode 自己的配置中把相应权限设为 deny。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
 
 ### 项目配置
 
