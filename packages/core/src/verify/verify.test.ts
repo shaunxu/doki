@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTempRepo, type TempRepo } from '@doki/testkit';
@@ -85,6 +85,14 @@ describe('verify', () => {
     expect(result.attempts.map((a) => a.log)).toEqual(['setup.log', 'reference-1.log', 'reference-2.log', 'base.log'].map((f) => join(dir, f)));
     expect(readFileSync(join(dir, 'setup.log'), 'utf8')).toBe('installing\n');
     expect(readFileSync(join(dir, 'base.log'), 'utf8')).toContain('add(1, 2) should be 3');
+
+    // Any way of naming the commit logs to the same place, and nothing outside the log directory is touched.
+    const outside = join(r.path, 'keep.txt');
+    writeFileSync(outside, 'keep');
+    const byRef = await verifyCandidate(r.path, target('HEAD', parent), { ...options, setupCommand: undefined, repeat: 1 });
+    expect(byRef.attempts[0]?.log).toBe(join(dir, 'reference-1.log'));
+    await expect(verifyCandidate(r.path, target('../../keep.txt', parent), options)).rejects.toThrow();
+    expect(readFileSync(outside, 'utf8')).toBe('keep');
 
     // Verifying again replaces the commit's logs.
     await verifyCandidate(r.path, target(fix, parent), { ...options, setupCommand: undefined, repeat: 1 });

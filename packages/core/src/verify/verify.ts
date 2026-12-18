@@ -98,8 +98,10 @@ export async function verifyCandidate(repo: string, target: VerifyTarget, option
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isInteger(repeat) || repeat < 1) throw new RangeError(`repeat must be a positive integer, got ${repeat}`);
   if (!(timeoutMs > 0)) throw new RangeError(`timeoutMs must be positive, got ${timeoutMs}`);
+  // Resolve once: a symbolic name such as `HEAD` would mean something else inside the worktree.
+  const commit = await git(repo, ['rev-parse', '--verify', `${target.commit}^{commit}`]);
   const declared = target.files.filter((f) => f.kind === 'test').map((f) => f.path);
-  const support = await existingPaths(repo, target.commit, target.files.filter((f) => f.kind === 'test-support').map((f) => f.path));
+  const support = await existingPaths(repo, commit, target.files.filter((f) => f.kind === 'test-support').map((f) => f.path));
   const attempts: VerifyAttempt[] = [];
   const base = { commit: target.commit, parent: target.parent, supportFiles: support, attempts };
   const reject = (reason: VerifyRejection, detail: string, testFiles: string[] = declared, testCommand = options.testCommand) => ({
@@ -111,18 +113,19 @@ export async function verifyCandidate(repo: string, target: VerifyTarget, option
   });
 
   if (!target.parent) return reject('no-parent', 'the commit has no parent to start from');
-  const testFiles = await existingPaths(repo, target.commit, declared);
+  const testFiles = await existingPaths(repo, commit, declared);
   if (testFiles.length === 0) return reject('no-test-files', 'the commit has no test files left to run');
   const testCommand = fillTestCommand(options.testCommand, testFiles);
-  const parent = target.parent;
+  const parent = await git(repo, ['rev-parse', '--verify', `${target.parent}^{commit}`]);
 
-  const logDir = options.logDir ? join(options.logDir, target.commit) : undefined;
+  // Named by the resolved commit id, never by the caller's string (which could be `../x`).
+  const logDir = options.logDir ? join(options.logDir, commit) : undefined;
   if (logDir) {
     await rm(logDir, { recursive: true, force: true });
     await mkdir(logDir, { recursive: true });
   }
 
-  return withWorktree(repo, target.commit, async (worktree) => {
+  return withWorktree(repo, commit, async (worktree) => {
     const run = async (phase: VerifyPhase, command: string, timeout: number, n = 1) => {
       options.signal?.throwIfAborted();
       options.onProgress?.({ type: 'attempt', commit: target.commit, phase, run: n });
@@ -170,7 +173,7 @@ export async function verifyCandidate(repo: string, target: VerifyTarget, option
     // Old code, new tests (with the data they read): they must fail, otherwise they cannot tell a fix from no fix.
     // A timeout counts as failing here: the bug being fixed may well be a hang.
     await worktree.checkout(parent);
-    await git(worktree.path, ['checkout', target.commit, '--', ...testFiles, ...support]);
+    await git(worktree.path, ['checkout', commit, '--', ...testFiles, ...support]);
     const before = await run('base', testCommand, timeoutMs);
     if (before.exitCode === 0) {
       return reject('passes-without-fix', 'tests already pass on the parent commit, so they cannot detect the change', testFiles, testCommand);
