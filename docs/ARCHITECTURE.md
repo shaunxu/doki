@@ -80,7 +80,7 @@ doki/
 | `config/` | 项目配置：查找、加载、校验 `doki.config.ts`（或 .mts/.js/.mjs/.json）；`doki init` | 已建 |
 | `mine/` | 从 git 历史筛选候选题：文件分类、筛选规则、任务类型和难度的初步判断 | 已建 |
 | `verify/` | fail-to-pass 验证：在临时 worktree 中先确认原 commit 稳定通过，再确认父 commit + 新测试失败 | 已建 |
-| `suite/` | 题目集：分层挑选、题面草稿与泄露检查、手工录入、草稿校验、版本管理 | 已建 |
+| `suite/` | 题目集：分层挑选、题面草稿与泄露检查、接口说明提取、手工录入、草稿校验、版本管理 | 已建 |
 | `runner/` | 调度运行：每次 Run 一个只含父 commit 历史的独立仓库（Agent 无法从 git 中看到答案），执行适配器给出的命令，Agent 结束后才放入验收测试 | 已建（Docker 隔离计划中） |
 | `judge/` | 评判：第 1 层门槛与第 3 层指标（`judgeRun` 纯函数）；重新评判已记录的 Run | 已建 |
 | `analysis/` | 成绩单（通过率、全稳定题、平均费用和耗时、按任务类型拆分）、基线、达标判定、报表数据（`collectReport`） | 已建 |
@@ -217,6 +217,13 @@ export default {
 | `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 及其 Verdict 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义 |
 
 题面确认采用“编辑文件”的方式：core 不读取输入，交互式确认以后可以由 TUI 或 Web 界面在同一套 API 上实现。
+
+**接口说明**（`suite/interface.ts`）：`suite draft` 和 `suite add` 为每道题提取验收测试依赖的接口，存入 `Task.interface`（每个文件的路径、是否新文件、声明列表）。规则：
+
+- 只看原 commit 改动的源码文件中、起始行被新增或修改的声明；名字出现在验收测试中的才保留，另外保留被选中声明引用到的新类型。
+- 声明只含签名，不含函数体：TS/JS（导出的函数、常量、类及其公开方法、interface/type/enum，以及给已有 interface 新增的成员）、Python（顶层函数、类及其公开方法）、Go（函数、方法、类型）、Rust（`pub` 函数和类型）。其他语言暂不提取。新增的 interface 整块显示，不再逐个列成员。
+- 每题最多 60 条声明。用户可以在 `.doki/draft.json` 中编辑或删除；`suite review` 显示每题的接口文件和声明数。
+- 运行时 Agent 收到的指令是题面加一节 `## Interface`（`taskPrompt()`）。接口与题面分开保存，泄露检查只针对题面。
 
 ## 技术选型
 

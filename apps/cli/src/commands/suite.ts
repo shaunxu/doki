@@ -12,6 +12,10 @@ function printReview(io: CliIO, review: DraftReview): void {
     const meta = task ? `  ${task.type} / ${task.difficulty}${task.module ? ` / ${task.module}` : ''}` : '';
     io.out(`${String(i + 1).padStart(3)}. ${mark} ${item.id}${meta}`);
     if (task) io.out(`       ${task.prompt.split('\n')[0]}`);
+    for (const file of task?.interface ?? []) {
+      const names = file.declarations.length;
+      io.out(`       interface: ${file.path}${file.newFile ? ' (new file)' : ''}, ${names} declaration${names === 1 ? '' : 's'}`);
+    }
     for (const e of item.errors) io.out(`       ✗ ${e.path}: ${e.message}`);
     for (const w of item.warnings) io.out(`       ! prompt ${w.message}`);
   });

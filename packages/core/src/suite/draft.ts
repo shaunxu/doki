@@ -3,6 +3,7 @@ import {
   type Difficulty,
   type Suite,
   type Task,
+  type TaskInterface,
   type TaskType,
   type ValidationIssue,
 } from '@doki/schema';
@@ -67,7 +68,7 @@ export function taskId(subject: string, commit: string): string {
   return slug ? `${slug}-${commit.slice(0, 7)}` : commit.slice(0, 7);
 }
 
-export function entryFromCandidate(candidate: VerifiedCandidate): DraftEntry {
+export function entryFromCandidate(candidate: VerifiedCandidate, iface: TaskInterface[] = []): DraftEntry {
   const prompt = draftPrompt(candidate.subject, candidate.body);
   const module = moduleOf(candidate.files);
   return {
@@ -79,6 +80,7 @@ export function entryFromCandidate(candidate: VerifiedCandidate): DraftEntry {
       type: candidate.type,
       difficulty: candidate.difficulty,
       ...(module ? { module } : {}),
+      ...(iface.length > 0 ? { interface: iface } : {}),
       testFiles: candidate.verification.testFiles,
       testCommand: candidate.verification.testCommand,
     },
@@ -104,6 +106,7 @@ export interface ManualEntryInput {
   difficulty: Difficulty;
   module?: string;
   id?: string;
+  interface?: TaskInterface[];
 }
 
 export function manualEntry(input: ManualEntryInput): DraftEntry {
@@ -116,6 +119,7 @@ export function manualEntry(input: ManualEntryInput): DraftEntry {
       type: input.type,
       difficulty: input.difficulty,
       ...(input.module ? { module: input.module } : {}),
+      ...(input.interface && input.interface.length > 0 ? { interface: input.interface } : {}),
       testFiles: input.testFiles,
       testCommand: input.testCommand,
     },
@@ -123,16 +127,22 @@ export function manualEntry(input: ManualEntryInput): DraftEntry {
   };
 }
 
-/** Picks a balanced set of verified candidates and turns them into draft tasks. */
-export function draftSuite(
+/**
+ * Picks a balanced set of verified candidates and turns them into draft tasks.
+ * `interfaceOf` supplies each pick's interface (read from git by the caller).
+ */
+export async function draftSuite(
   candidates: readonly VerifiedCandidate[],
-  options: StratifyOptions & { createdAt: string },
-): Draft {
+  options: StratifyOptions & { createdAt: string; interfaceOf?: (candidate: VerifiedCandidate) => Promise<TaskInterface[]> },
+): Promise<Draft> {
   const pool = candidates
     .filter((c) => c.verification.accepted && c.parent)
     .map((c) => ({ candidate: c, type: c.type, difficulty: c.difficulty, module: moduleOf(c.files), date: c.date }));
   const picked = stratify(pool, options);
-  return { version: 1, createdAt: options.createdAt, entries: picked.map((p) => entryFromCandidate(p.candidate)) };
+  const entries = await Promise.all(
+    picked.map(async (p) => entryFromCandidate(p.candidate, (await options.interfaceOf?.(p.candidate)) ?? [])),
+  );
+  return { version: 1, createdAt: options.createdAt, entries };
 }
 
 export interface ReviewItem {

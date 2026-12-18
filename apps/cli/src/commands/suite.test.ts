@@ -50,8 +50,10 @@ describe('doki suite', () => {
     const path = join(r.path, '.doki', 'draft.json');
     const draft = JSON.parse(await readFile(path, 'utf8'));
     draft.entries[0].task.prompt = 'Adding two numbers gives the wrong result. Make addition correct.';
+    draft.entries[0].task.interface = [{ path: 'src/add.cjs', declarations: ['module.exports = (a, b) =>'] }];
     await writeFile(path, JSON.stringify(draft));
     const review = await doki(['suite', 'review']);
+    expect(review.out).toContain('interface: src/add.cjs, 1 declaration');
     expect(review.out).toContain('1 tasks, 0 errors, 0 warnings');
     expect((await doki(['suite', 'save', 'math'])).out).toBe('Saved math@v2 (1 tasks)');
     expect((await doki(['suite', 'list'])).out).toMatch(/^math@v2 +1 tasks/);

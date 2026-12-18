@@ -93,6 +93,18 @@ describe('runSuite', () => {
     ]);
   });
 
+  it('tells the agent the interface the acceptance tests use', async () => {
+    const { suite, ledger: l } = await setup();
+    const task = { ...suite.tasks[0]!, interface: [{ path: 'src/add.cjs', declarations: ['module.exports = (a, b) =>'] }] };
+    const withInterface: Suite = { ...suite, version: 2, tasks: [task] };
+    l.saveSuite(withInterface);
+    const [run] = await runSuite(l, { suite: withInterface, config, adapter: fixes, repeat: 1 });
+    const trace = await readFile(join(l.runDir(run!.id), 'agent-output.log'), 'utf8');
+    expect(trace).toContain('fixed: Adding two numbers gives the wrong result.');
+    expect(trace).toContain('## Interface');
+    expect(trace).toContain('module.exports = (a, b) =>');
+  });
+
   it('adds the acceptance tests only after the agent, overriding its edits to them', async () => {
     const { suite, ledger: l } = await setup();
     const [run] = await runSuite(l, { suite, config, adapter: cheats, repeat: 1 });

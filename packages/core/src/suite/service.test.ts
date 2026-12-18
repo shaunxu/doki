@@ -108,6 +108,29 @@ describe('suite workflow', () => {
     expect(review.items).toHaveLength(1);
   });
 
+  it('attaches the interface the acceptance tests use', async () => {
+    const r = await setup();
+    const commit = await r.commit({
+      message: 'feat(tax): add tax rates',
+      files: {
+        'src/tax/rate.ts': 'export function rateFor(country: string): number {\n  return 0.2;\n}\nfunction unused() {}\n',
+        'src/tax/rate.test.ts': 'import { rateFor } from "./rate.ts";\nif (rateFor("DE") !== 0.2) throw new Error();\n',
+      },
+    });
+    const { entry } = await addManualTask(r.path, {
+      commit,
+      prompt: 'Prices need to include tax. Add per-country tax rates.',
+      testFiles: ['src/tax/rate.test.ts'],
+      testCommand: 'npm test',
+    });
+    expect(entry.task.interface).toEqual([
+      { path: 'src/tax/rate.ts', newFile: true, declarations: ['export function rateFor(country: string): number'] },
+    ]);
+    // Drafted tasks whose tests use no parsable declarations carry no interface.
+    const { draft } = await createDraft(r.path, { size: 2, replace: true });
+    expect(draft.entries.every((e) => e.task.interface === undefined)).toBe(true);
+  });
+
   it('never overwrites an existing draft by accident', async () => {
     const r = await setup();
     await createDraft(r.path, { size: 1 });
