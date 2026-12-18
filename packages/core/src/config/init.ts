@@ -11,6 +11,7 @@ export const GITIGNORE_ENTRIES = [
   '.doki/runs/',
   '.doki/baselines/',
   '.doki/candidates.json',
+  '.doki/verify/',
   '.doki/draft.json',
   '.doki/report.html',
 ] as const;

@@ -107,6 +107,7 @@ doki/
 │  ├─ setup.log                   安装命令输出（如有）
 │  └─ worktree/                   仅在 --keep-worktrees 时保留
 ├─ candidates.json                mine --verify 通过验证的候选
+├─ verify/<commit>/               mine --verify 每个命令的完整输出：setup.log、reference-<n>.log、base.log（重新验证时替换）
 ├─ report.html                    doki report 生成的报表
 └─ draft.json                     待确认的题目集草稿
 ```
@@ -117,7 +118,7 @@ doki/
 - **原子写入**：先写临时文件再 rename。题目集版本和 Run 用 `link` 创建，已存在时拒绝，不会被覆盖。
 - **引用约束**：保存 Run 时检查它引用的题目集版本和配置版本存在；保存 Verdict 时检查对应的 Run 存在。
 - **查询**：`listRuns` 扫描 `runs/*/run.json` 并在内存中过滤。没有 `run.json` 的目录是正在进行的 Run，会被跳过。本地评估的规模下扫描足够快；以后需要时再加可随时重建的索引缓存，文件仍是唯一的数据来源。
-- **哪些适合提交进仓库**：`suites/` 和 `configs/` 可以由用户选择提交，团队成员就能用同一份题目集评估、比较结果；`runs/`、`baselines/`、`candidates.json`、`draft.json`、`report.html` 是本地数据，应加入 `.gitignore`（由 `doki init` 写入）。Doki 自己的开发仓库忽略整个 `.doki/`。
+- **哪些适合提交进仓库**：`suites/` 和 `configs/` 可以由用户选择提交，团队成员就能用同一份题目集评估、比较结果；`runs/`、`baselines/`、`candidates.json`、`verify/`、`draft.json`、`report.html` 是本地数据，应加入 `.gitignore`（由 `doki init` 写入）。Doki 自己的开发仓库忽略整个 `.doki/`。
 - 建题过程中的中间文件也放在 `.doki/`：`candidates.json`（`mine --verify` 通过验证的候选）和 `draft.json`（待确认的题目集草稿，用户直接编辑题面）。
 
 ### 评判
@@ -178,7 +179,7 @@ doki/
 
 ### 项目配置
 
-`doki init` 在仓库根目录生成 `doki.config.ts` 或 `.mts`（已有任一配置文件时不覆盖），并把 `.doki/runs/`、`.doki/baselines/`、`.doki/candidates.json`、`.doki/draft.json`、`.doki/report.html` 加入 `.gitignore`（`.gitignore` 已忽略整个 `.doki/` 时不改动）。模板是不含 import 的普通对象，按仓库文件猜测测试和安装命令，并为本机已安装的每个宿主生成一个 Agent 配置。
+`doki init` 在仓库根目录生成 `doki.config.ts` 或 `.mts`（已有任一配置文件时不覆盖），并把 `.doki/runs/`、`.doki/baselines/`、`.doki/candidates.json`、`.doki/verify/`、`.doki/draft.json`、`.doki/report.html` 加入 `.gitignore`（`.gitignore` 已忽略整个 `.doki/` 时不改动）。模板是不含 import 的普通对象，按仓库文件猜测测试和安装命令，并为本机已安装的每个宿主生成一个 Agent 配置。
 
 ```ts
 export default {
@@ -205,7 +206,7 @@ export default {
 |---|---|
 | `doki init` | 生成 `doki.config.ts`，更新 `.gitignore` |
 | `doki mine --since 6m` | 筛选候选题，只读 git |
-| `doki mine --verify [--test-command "<cmd>"]` | 筛选后做 fail-to-pass 验证（测试命令默认取自 `doki.config`），通过的写入 `.doki/candidates.json` |
+| `doki mine --verify [--test-command "<cmd>"]` | 筛选后做 fail-to-pass 验证（测试命令默认取自 `doki.config`），通过的写入 `.doki/candidates.json`；被淘汰的候选显示失败命令输出的最后几行和完整日志路径（`.doki/verify/<commit>/`） |
 | `doki suite draft --size 20` | 分层挑选，生成 `.doki/draft.json`；已有草稿时拒绝，`--replace` 显式覆盖 |
 | `doki suite add --commit <sha> ...` | 手工录入一道题到草稿 |
 | `doki suite review` | 校验草稿，检查题面是否泄露答案；有错误时退出码为 1 |

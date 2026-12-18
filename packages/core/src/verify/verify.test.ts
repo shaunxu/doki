@@ -75,6 +75,24 @@ describe('verify', () => {
     expect(result.testCommand).toBe('for f in test/add.test.cjs; do node "$f" || exit 1; done');
   });
 
+  it('keeps the complete output of each command when given a log directory', async () => {
+    const { r, parent } = await setup();
+    const fix = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } });
+    const logDir = join(r.path, '.doki', 'verify');
+    const options = { testCommand: TEST_COMMAND, setupCommand: 'echo installing', repeat: 2, logDir };
+    const result = await verifyCandidate(r.path, target(fix, parent), options);
+    const dir = join(logDir, fix);
+    expect(result.attempts.map((a) => a.log)).toEqual(['setup.log', 'reference-1.log', 'reference-2.log', 'base.log'].map((f) => join(dir, f)));
+    expect(readFileSync(join(dir, 'setup.log'), 'utf8')).toBe('installing\n');
+    expect(readFileSync(join(dir, 'base.log'), 'utf8')).toContain('add(1, 2) should be 3');
+
+    // Verifying again replaces the commit's logs.
+    await verifyCandidate(r.path, target(fix, parent), { ...options, setupCommand: undefined, repeat: 1 });
+    expect(existsSync(join(dir, 'setup.log'))).toBe(false);
+    expect(existsSync(join(dir, 'reference-2.log'))).toBe(false);
+    expect(existsSync(join(dir, 'reference-1.log'))).toBe(true);
+  });
+
   it('rejects flaky tests', async () => {
     const { r, parent } = await setup();
     const c = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': flakyTest } });

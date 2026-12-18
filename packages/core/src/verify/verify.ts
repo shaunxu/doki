@@ -1,3 +1,5 @@
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { git } from '../git/git.ts';
 import { existingPaths, withWorktree } from '../git/worktree.ts';
 import { fillTestCommand, runShell, type ShellResult } from '../util/process.ts';
@@ -27,6 +29,11 @@ export interface VerifyOptions {
   setupTimeoutMs?: number;
   signal?: AbortSignal;
   onProgress?: (event: VerifyProgress) => void;
+  /**
+   * Keep the complete output of every command here: `<logDir>/<commit>/setup.log`, `reference-<n>.log`, `base.log`.
+   * A commit's directory is replaced each time it is verified.
+   */
+  logDir?: string;
 }
 
 /** A commit to verify; a mine `Candidate` fits. */
@@ -45,6 +52,8 @@ export interface VerifyAttempt {
   durationMs: number;
   /** Last part of the combined output, for diagnosing rejections. */
   outputTail: string;
+  /** Absolute path of the complete output, when `logDir` was given. */
+  log?: string;
 }
 
 export interface VerifyResult {
@@ -70,12 +79,13 @@ const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 const DEFAULT_SETUP_TIMEOUT_MS = 15 * 60_000;
 const TAIL = 4000;
 
-const toAttempt = (phase: VerifyPhase, r: ShellResult): VerifyAttempt => ({
+const toAttempt = (phase: VerifyPhase, r: ShellResult, log: string | undefined): VerifyAttempt => ({
   phase,
   exitCode: r.exitCode,
   timedOut: r.timedOut,
   durationMs: r.durationMs,
   outputTail: r.output.slice(-TAIL),
+  ...(log ? { log } : {}),
 });
 
 /**
@@ -106,17 +116,25 @@ export async function verifyCandidate(repo: string, target: VerifyTarget, option
   const testCommand = fillTestCommand(options.testCommand, testFiles);
   const parent = target.parent;
 
+  const logDir = options.logDir ? join(options.logDir, target.commit) : undefined;
+  if (logDir) {
+    await rm(logDir, { recursive: true, force: true });
+    await mkdir(logDir, { recursive: true });
+  }
+
   return withWorktree(repo, target.commit, async (worktree) => {
     const run = async (phase: VerifyPhase, command: string, timeout: number, n = 1) => {
       options.signal?.throwIfAborted();
       options.onProgress?.({ type: 'attempt', commit: target.commit, phase, run: n });
+      const log = logDir ? join(logDir, phase === 'reference' ? `reference-${n}.log` : `${phase}.log`) : undefined;
       const result = await runShell(command, {
         cwd: worktree.path,
         timeoutMs: timeout,
         ...(options.signal ? { signal: options.signal } : {}),
+        ...(log ? { outputFile: log } : {}),
       });
       options.signal?.throwIfAborted();
-      const attempt = toAttempt(phase, result);
+      const attempt = toAttempt(phase, result, log);
       attempts.push(attempt);
       return attempt;
     };

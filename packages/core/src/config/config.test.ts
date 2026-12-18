@@ -71,7 +71,7 @@ describe('doki init', () => {
       gitignore: { path: join(dir.path, '.gitignore'), status: 'created', added: [...GITIGNORE_ENTRIES] },
     });
     expect(readFileSync(join(dir.path, '.gitignore'), 'utf8')).toBe(
-      '# doki: local evaluation data\n.doki/runs/\n.doki/baselines/\n.doki/candidates.json\n.doki/draft.json\n.doki/report.html\n',
+      '# doki: local evaluation data\n.doki/runs/\n.doki/baselines/\n.doki/candidates.json\n.doki/verify/\n.doki/draft.json\n.doki/report.html\n',
     );
     expect((await loadProjectConfig(dir.path))?.config).toEqual({
       testCommand: 'pnpm test {files}',
@@ -85,9 +85,9 @@ describe('doki init', () => {
   it('never overwrites on a second run and only adds missing ignore lines', async () => {
     dir = await createTempRepo([{ message: 'init', files: { '.gitignore': 'node_modules\n/.doki/runs/' } }]);
     const first = await initProject(dir.path);
-    expect(first.gitignore).toMatchObject({ status: 'updated', added: ['.doki/baselines/', '.doki/candidates.json', '.doki/draft.json', '.doki/report.html'] });
+    expect(first.gitignore).toMatchObject({ status: 'updated', added: ['.doki/baselines/', '.doki/candidates.json', '.doki/verify/', '.doki/draft.json', '.doki/report.html'] });
     expect(readFileSync(join(dir.path, '.gitignore'), 'utf8')).toBe(
-      'node_modules\n/.doki/runs/\n\n# doki: local evaluation data\n.doki/baselines/\n.doki/candidates.json\n.doki/draft.json\n.doki/report.html\n',
+      'node_modules\n/.doki/runs/\n\n# doki: local evaluation data\n.doki/baselines/\n.doki/candidates.json\n.doki/verify/\n.doki/draft.json\n.doki/report.html\n',
     );
 
     // No "type": "module": the config is written as .mts so Node loads it as ESM without warnings.

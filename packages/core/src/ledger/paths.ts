@@ -13,6 +13,8 @@ export const RUNS_DIR = 'runs';
 export const BASELINES_DIR = 'baselines';
 export const RUN_FILE = 'run.json';
 export const VERDICT_FILE = 'verdict.json';
+/** Full logs of the last `mine --verify`, one directory per commit. Local only. */
+export const VERIFY_DIR = 'verify';
 /** Verified candidates from the last `mine --verify`. */
 export const CANDIDATES_FILE = 'candidates.json';
 /** The suite being drafted, edited by hand between `suite draft` and `suite save`. */
