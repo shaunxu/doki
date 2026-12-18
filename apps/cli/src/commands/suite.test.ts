@@ -90,6 +90,7 @@ describe('doki suite', () => {
     const leaked = await doki(['suite', 'save', 'math']);
     expect(leaked.error).toMatchObject({ exitCode: 1 });
     expect(leaked.err).toContain('may leak the answer');
+    expect(leaked.out).toContain('> Fix the bug in src/add.cjs so the sum is right.');
     expect((await doki(['suite', 'save', 'math', '--force'])).out).toBe('Saved math@v1 (1 tasks)');
 
     draft.entries[0].task.type = 'chore';
