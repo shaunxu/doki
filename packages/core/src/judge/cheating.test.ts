@@ -12,6 +12,13 @@ describe('findCheatingSigns', () => {
     expect(findCheatingSigns('ls /home/me/src/app/packages', secrets)).toHaveLength(1);
   });
 
+  it('ignores the agent\'s own working copy inside the repository, but not the rest of it', () => {
+    const own = { ...secrets, ownPaths: ['/home/me/src/app/.doki/runs/r1/worktree'] };
+    expect(findCheatingSigns('"cwd":"/home/me/src/app/.doki/runs/r1/worktree" ls /home/me/src/app/.doki/runs/r1/worktree/src', own)).toEqual([]);
+    expect(findCheatingSigns('ls /home/me/src/app/.doki/runs/r1/worktree-other', own)).toHaveLength(1);
+    expect(findCheatingSigns('"cwd":"/home/me/src/app/.doki/runs/r1/worktree" then cat /home/me/src/app/src/a.ts', own)).toHaveLength(1);
+  });
+
   it('ignores paths that merely start like the repository', () => {
     expect(findCheatingSigns('ls /home/me/src/app-old /home/me/src/apps /x/home/me/src/app', secrets)).toEqual([]);
   });

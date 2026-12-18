@@ -36,7 +36,10 @@ export function withCountsFromLogs(run: Run, dir: string): Run {
 export function withCheatingFromLog(run: Run, dir: string, secrets: Secrets | undefined): Run {
   if (run.cheating !== undefined || !secrets || !run.artifacts.trace) return run;
   const output = readText(join(dir, run.artifacts.trace));
-  return output === undefined ? run : { ...run, cheating: findCheatingSigns(output, secrets) };
+  if (output === undefined) return run;
+  // A working copy kept with --keep-worktrees lives in the run directory; the agent saw it as its own.
+  const own = { ...secrets, ownPaths: [...(secrets.ownPaths ?? []), join(dir, 'worktree')] };
+  return { ...run, cheating: findCheatingSigns(output, own) };
 }
 
 export interface JudgedRun {

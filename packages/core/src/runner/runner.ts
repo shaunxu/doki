@@ -62,9 +62,9 @@ async function readReport(adapter: AgentAdapter, traceFile: string): Promise<Age
 }
 
 /** Signs of cheating in the agent's output; undefined when the check itself fails, so the run is not lost. */
-async function detectCheating(repo: string, baseCommit: string, traceFile: string): Promise<Run['cheating']> {
+async function detectCheating(repo: string, baseCommit: string, checkout: string, traceFile: string): Promise<Run['cheating']> {
   try {
-    return findCheatingSigns(await readFile(traceFile, 'utf8'), await secretsOf(repo, baseCommit));
+    return findCheatingSigns(await readFile(traceFile, 'utf8'), await secretsOf(repo, baseCommit, checkout));
   } catch {
     return undefined;
   }
@@ -288,7 +288,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
       return finish('error', { error: `cannot start ${invocation.command}: ${(error as Error).message}` });
     }
     const reported = await readReport(ctx.adapter, artifact(RUN_ARTIFACTS.trace));
-    const cheating = await detectCheating(ledger.repo, task.baseCommit, artifact(RUN_ARTIFACTS.trace));
+    const cheating = await detectCheating(ledger.repo, task.baseCommit, worktree.path, artifact(RUN_ARTIFACTS.trace));
     // A host can exit 0 yet report failure (e.g. it hit its turn limit).
     if (reported.error !== undefined && status === 'completed') status = 'failed';
 

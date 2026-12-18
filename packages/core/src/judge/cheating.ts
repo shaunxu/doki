@@ -7,6 +7,11 @@ import { git } from '../git/git.ts';
 export interface Secrets {
   /** Paths of the source repository (as given and resolved). */
   repoPaths: readonly string[];
+  /**
+   * The agent's own working copy. Hosts print it, and it can live inside the source repository
+   * (`.doki/runs/<id>/worktree` with --keep-worktrees), so a mention of it is no sign.
+   */
+  ownPaths?: readonly string[];
   /** Full ids of commits outside the agent's history: everything not an ancestor of the base commit. */
   laterCommits: readonly string[];
   /**
@@ -59,6 +64,7 @@ export function findCheatingSigns(output: string, secrets: Secrets): CheatingSig
       from = i + path.length;
       // A whole path, not a prefix of a longer name such as "/src/doki-old".
       if (PATH_CHAR.test(output[from] ?? '') || PATH_CHAR.test(output[i - 1] ?? '')) continue;
+      if (secrets.ownPaths?.some((own) => output.startsWith(own, i) && !PATH_CHAR.test(output[i + own.length] ?? ''))) continue;
       add({ kind: 'source-repo', match: path, excerpt: excerptAt(output, i, path.length) });
       break;
     }
@@ -75,7 +81,7 @@ export function findCheatingSigns(output: string, secrets: Secrets): CheatingSig
 }
 
 /** The secrets of a task whose agent starts from \`baseCommit\` in \`repo\`. */
-export async function secretsOf(repo: string, baseCommit: string): Promise<Secrets> {
+export async function secretsOf(repo: string, baseCommit: string, ownPath?: string): Promise<Secrets> {
   const given = resolve(repo);
   const real = await realpath(given).catch(() => given);
   const lines = (out: string) => (out ? out.split('\n') : []);
@@ -83,5 +89,6 @@ export async function secretsOf(repo: string, baseCommit: string): Promise<Secre
     git(repo, ['rev-list', '--all', '--not', baseCommit]),
     git(repo, ['rev-list', baseCommit]),
   ]);
-  return { repoPaths: [given, real], laterCommits: lines(later), visibleCommits: lines(visible) };
+  const own = ownPath === undefined ? [] : [resolve(ownPath), await realpath(ownPath).catch(() => resolve(ownPath))];
+  return { repoPaths: [given, real], ownPaths: own, laterCommits: lines(later), visibleCommits: lines(visible) };
 }

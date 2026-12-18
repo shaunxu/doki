@@ -279,6 +279,18 @@ describe('runSuite', () => {
     expect(judged.find((j) => j.run.id === clean!.id)?.verdict.failures).not.toContain('cheating');
   });
 
+  it('does not count the agent\'s own working copy kept inside the repository as cheating', async () => {
+    const { suite, ledger: l } = await setup();
+    const [run] = await runSuite(l, { suite, config, adapter: scripted('console.log("cwd=" + process.cwd())'), repeat: 1, keepWorktrees: true });
+    expect(await readFile(join(l.runDir(run!.id), 'agent-output.log'), 'utf8')).toContain(join(l.runDir(run!.id), 'worktree'));
+    expect(run!.cheating).toEqual([]);
+    const file = join(l.runDir(run!.id), 'run.json');
+    const { cheating: _, ...unchecked } = JSON.parse(await readFile(file, 'utf8'));
+    await writeFile(file, JSON.stringify(unchecked));
+    const [judged] = await judgeStoredRuns(l.repo, { configId: config.id });
+    expect(judged!.verdict.failures).not.toContain('cheating');
+  });
+
   it('refuses a config the adapter cannot run before starting any run', async () => {
     const { suite, ledger: l } = await setup();
     const strict = fakeAdapter({ buildInvocation: () => { throw new Error('unknown param "effort"'); } });
