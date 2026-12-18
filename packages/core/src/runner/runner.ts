@@ -9,6 +9,7 @@ import { existingPaths } from '../git/worktree.ts';
 import { judgeRun } from '../judge/judge.ts';
 import type { Ledger } from '../ledger/ledger.ts';
 import { RUN_ARTIFACTS, newRunId } from '../ledger/paths.ts';
+import { taskPrompt } from '../suite/prompt.ts';
 import { runCommand, runShell } from '../util/process.ts';
 import { CORE_VERSION } from '../version.ts';
 
@@ -244,7 +245,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
     }
 
     ctx.emit({ type: 'run-phase', runId, phase: 'agent' });
-    const invocation = ctx.adapter.buildInvocation({ prompt: task.prompt, cwd: worktree.path, config: ctx.config });
+    const invocation = ctx.adapter.buildInvocation({ prompt: taskPrompt(task), cwd: worktree.path, config: ctx.config });
     let status: RunStatus;
     let exitCode: number | undefined;
     let agentDurationMs: number | undefined;

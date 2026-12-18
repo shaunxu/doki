@@ -3,6 +3,7 @@ import { openLedger } from '../ledger/ledger.ts';
 import { inspectCommit, type Candidate } from '../mine/mine.ts';
 import type { VerifyResult } from '../verify/verify.ts';
 import { draftSuite, manualEntry, nextSuiteVersion, reviewDraft, type Draft, type DraftEntry, type DraftReview } from './draft.ts';
+import { extractInterface } from './interface.ts';
 import { LEAK_WARNINGS } from './prompt.ts';
 import { loadCandidates, loadDraft, saveCandidates, saveDraft } from './store.ts';
 import type { StratifyOptions } from './stratify.ts';
@@ -34,7 +35,17 @@ export async function createDraft(
   if (!store || store.candidates.length === 0) {
     throw new Error('no verified candidates; run "doki mine --verify --test-command <cmd>" first');
   }
-  const draft = draftSuite(store.candidates, { ...options, createdAt: options.createdAt ?? new Date().toISOString() });
+  const draft = await draftSuite(store.candidates, {
+    ...options,
+    createdAt: options.createdAt ?? new Date().toISOString(),
+    interfaceOf: (c) =>
+      extractInterface(repo, {
+        commit: c.commit,
+        parent: c.parent!,
+        sourceFiles: c.files.filter((f) => f.kind === 'source').map((f) => f.path),
+        testFiles: c.verification.testFiles,
+      }),
+  });
   await saveDraft(repo, draft);
   return { draft, review: reviewDraft(draft), available: store.candidates.length };
 }
@@ -67,6 +78,12 @@ export async function addManualTask(repo: string, input: ManualTaskInput): Promi
     difficulty: input.difficulty ?? info.difficulty,
     ...(input.module ? { module: input.module } : {}),
     ...(input.id ? { id: input.id } : {}),
+    interface: await extractInterface(repo, {
+      commit: info.commit,
+      parent: info.parent,
+      sourceFiles: info.files.filter((f) => f.kind === 'source').map((f) => f.path),
+      testFiles: input.testFiles,
+    }),
   });
   const existing = (await loadDraft(repo)) as Partial<Draft> | undefined;
   if (existing !== undefined && (typeof existing !== 'object' || existing === null || !Array.isArray(existing.entries))) {

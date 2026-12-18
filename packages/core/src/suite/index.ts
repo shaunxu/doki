@@ -1,6 +1,8 @@
 export { DEFAULT_DIFFICULTY_MIX, apportion, stratify } from './stratify.ts';
 export type { Stratifiable, StratifyOptions } from './stratify.ts';
-export { LEAK_WARNINGS, PROMPT_WARNINGS, checkPrompt, draftPrompt } from './prompt.ts';
+export { LEAK_WARNINGS, PROMPT_WARNINGS, checkPrompt, draftPrompt, taskPrompt } from './prompt.ts';
+export { MAX_DECLARATIONS, addedLines, declarationsIn, extractInterface, selectInterface } from './interface.ts';
+export type { Declaration, InterfaceSource, SourceChange } from './interface.ts';
 export type { PromptWarning, PromptWarningCode } from './prompt.ts';
 export { draftSuite, entryFromCandidate, manualEntry, moduleOf, nextSuiteVersion, reviewDraft, taskId } from './draft.ts';
 export type {

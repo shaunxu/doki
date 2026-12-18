@@ -1,4 +1,4 @@
-import { array, commit, object, oneOf, optional, string, validator, type Check } from './validate.ts';
+import { array, boolean, commit, object, oneOf, optional, string, validator, type Check } from './validate.ts';
 
 export const TASK_TYPES = ['bugfix', 'feature', 'refactor', 'test', 'other'] as const;
 export type TaskType = (typeof TASK_TYPES)[number];
@@ -12,6 +12,19 @@ export function isTaskType(value: unknown): value is TaskType {
 
 export function isDifficulty(value: unknown): value is Difficulty {
   return typeof value === 'string' && (DIFFICULTIES as readonly string[]).includes(value);
+}
+
+/**
+ * Declarations in one file that the acceptance tests rely on. Shown to the agent with the prompt,
+ * so a correct solution is not failed for picking other names or signatures than the original.
+ */
+export interface TaskInterface {
+  /** Path relative to the repository root. */
+  path: string;
+  /** The file does not exist at the base commit. */
+  newFile?: boolean;
+  /** Declaration lines only (no bodies), e.g. `export function sum(a: number, b: number): number`. */
+  declarations: string[];
 }
 
 /** One exam question, mined from a historical commit. */
@@ -29,6 +42,8 @@ export interface Task {
   difficulty: Difficulty;
   /** Code area the change belongs to, e.g. "auth". Used to spread a suite across modules. */
   module?: string;
+  /** Code the acceptance tests call, shown to the agent after the prompt. Editable in the draft. */
+  interface?: TaskInterface[];
   /** Acceptance test files, copied in only after the agent finishes. */
   testFiles: string[];
   /** Shell command that runs the acceptance tests; exit code 0 means pass. */
@@ -44,6 +59,15 @@ export const taskCheck: Check = object<Task>({
   type: oneOf(TASK_TYPES),
   difficulty: oneOf(DIFFICULTIES),
   module: optional(string({ nonEmpty: true })),
+  interface: optional(
+    array(
+      object<TaskInterface>({
+        path: string({ nonEmpty: true }),
+        newFile: optional(boolean()),
+        declarations: array(string({ nonEmpty: true }), { nonEmpty: true }),
+      }),
+    ),
+  ),
   testFiles: array(string({ nonEmpty: true }), { nonEmpty: true }),
   testCommand: string({ nonEmpty: true }),
 });

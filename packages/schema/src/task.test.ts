@@ -40,6 +40,16 @@ describe('task', () => {
     }
   });
 
+  it('accepts an interface and rejects malformed ones', () => {
+    const iface = [{ path: 'src/a.ts', newFile: true, declarations: ['export function a(): void'] }];
+    expect(validateTask({ ...task, interface: iface }).ok).toBe(true);
+    const result = validateTask({ ...task, interface: [{ path: '', declarations: [] }, { path: 'b.ts', newFile: 'yes', declarations: ['x'] }] });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues.map((i) => i.path)).toEqual(['interface[0].path', 'interface[0].declarations', 'interface[1].newFile']);
+    }
+  });
+
   it('requires the reference commit to differ from the base', () => {
     const result = validateTask({ ...task, referenceCommit: task.baseCommit });
     expect(result).toEqual({ ok: false, issues: [{ path: 'referenceCommit', message: 'must differ from baseCommit' }] });

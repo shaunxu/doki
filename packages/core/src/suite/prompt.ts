@@ -1,4 +1,36 @@
+import type { Task } from '@doki/schema';
+
 const TRAILER = /^[A-Za-z-]+: .+$/;
+
+const FENCES: [RegExp, string][] = [
+  [/\.(ts|tsx|mts|cts)$/, 'ts'],
+  [/\.(js|jsx|mjs|cjs)$/, 'js'],
+  [/\.pyi?$/, 'python'],
+  [/\.go$/, 'go'],
+  [/\.rs$/, 'rust'],
+];
+
+/**
+ * What the agent is told: the prompt, followed by the interface the acceptance tests use (if any).
+ * The interface is kept apart from the prompt so the leak checks only judge the user's wording.
+ */
+export function taskPrompt(task: Pick<Task, 'prompt' | 'interface'>): string {
+  if (!task.interface || task.interface.length === 0) return task.prompt;
+  const sections = task.interface.map((file) => {
+    const fence = FENCES.find(([re]) => re.test(file.path))?.[1] ?? '';
+    return `${file.path}${file.newFile ? ' (new file)' : ''}\n\n\`\`\`${fence}\n${file.declarations.join('\n\n')}\n\`\`\``;
+  });
+  return [
+    task.prompt.trimEnd(),
+    '',
+    '## Interface',
+    '',
+    'Acceptance tests will check your work. They use the declarations below, so implement them at these paths with these names and signatures; the implementation is up to you.',
+    '',
+    sections.join('\n\n'),
+    '',
+  ].join('\n');
+}
 const LINE_REFERENCE = /\b(line|lines|ln\.?)\s*\d+|\bL\d+\b|\.[a-z0-9]{1,5}:\d+\b/i;
 
 export const PROMPT_WARNINGS = ['mentions-file', 'mentions-line', 'too-short', 'unedited-draft'] as const;

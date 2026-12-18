@@ -9,6 +9,12 @@ export async function git(cwd: string, args: string[]): Promise<string> {
   return stdout.trim();
 }
 
+/** Like `git`, but returns stdout untouched, e.g. file contents whose leading blank lines matter. */
+export async function gitRaw(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync('git', args, { cwd, maxBuffer: 64 * 1024 * 1024 });
+  return stdout;
+}
+
 export async function isGitRepo(cwd: string): Promise<boolean> {
   try {
     return (await git(cwd, ['rev-parse', '--is-inside-work-tree'])) === 'true';
