@@ -174,6 +174,8 @@ doki/
 
 **Claude Code**：`claude -p <prompt> --output-format stream-json --verbose --permission-mode <mode>`。流式输出在超时被杀时仍能统计已完成的轮次和 token（此时没有费用）。`params` 支持 `permissionMode`（默认 `acceptEdits`：可改文件，shell 命令未预先批准）、`maxTurns`、`allowedTools`，其他参数报错。`bypassPermissions` 会让 Agent 在本机执行任意命令，在 Docker 隔离完成前请谨慎使用。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
 
+**OpenCode**（v2，npm 包 `@opencode/cli`）：`opencode run --format json --standalone --archived [--model <provider/model#variant>] [--agent <name>] [--auto] -- <prompt>`。`--standalone` 让每次运行使用独立的私有服务，不共用后台服务，并行运行在不同 worktree 中互不干扰；`--archived` 让 Doki 产生的会话不出现在用户的会话列表里。JSON 输出中每个 `step_finish` 事件带有该步的 token 和费用，Doki 逐步累加，所以运行被中途杀掉时仍有已完成步骤的指标；推理 token 计入输出 token，`error` 事件记为宿主报告的失败。`params` 支持 `agent` 和 `auto`（布尔值），其他参数报错。注意 OpenCode 默认允许所有工具（包括 shell 命令），`--auto` 只影响用户配置为 "ask" 的权限；在 Docker 隔离完成前，需要限制 Agent 时请在 OpenCode 自己的配置中设置权限。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
+
 ### 项目配置
 
 `doki init` 在仓库根目录生成 `doki.config.ts` 或 `.mts`（已有任一配置文件时不覆盖），并把 `.doki/runs/`、`.doki/baselines/`、`.doki/candidates.json`、`.doki/draft.json`、`.doki/report.html` 加入 `.gitignore`（`.gitignore` 已忽略整个 `.doki/` 时不改动）。模板是不含 import 的普通对象，按仓库文件猜测测试和安装命令，并为本机已安装的每个宿主生成一个 Agent 配置。
