@@ -18,7 +18,10 @@ function printReview(io: CliIO, review: DraftReview): void {
       io.out(`       interface: ${file.path}${file.newFile ? ' (new file)' : ''}, ${names} declaration${names === 1 ? '' : 's'}`);
     }
     for (const e of item.errors) io.out(`       ✗ ${e.path}: ${e.message}`);
-    for (const w of item.warnings) io.out(`       ! prompt ${w.message}`);
+    for (const w of item.warnings) {
+      io.out(`       ! prompt ${w.message}`);
+      if (w.excerpt) io.out(`         > ${w.excerpt}`);
+    }
   });
   const errors = review.errors.length + review.items.reduce((n, i) => n + i.errors.length, 0);
   const warnings = review.items.reduce((n, i) => n + i.warnings.length, 0);
@@ -95,7 +98,10 @@ export function registerSuite(program: Command, { io, adapters }: CliContext): v
         });
         io.out(`Added ${entry.task.id} to the draft`);
         const item = review.items.find((i) => i.id === entry.task.id);
-        for (const w of item?.warnings ?? []) io.out(`  ! prompt ${w.message}`);
+        for (const w of item?.warnings ?? []) {
+          io.out(`  ! prompt ${w.message}`);
+          if (w.excerpt) io.out(`    > ${w.excerpt}`);
+        }
       },
     );
 

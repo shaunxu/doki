@@ -69,7 +69,7 @@ export function taskId(subject: string, commit: string): string {
 }
 
 export function entryFromCandidate(candidate: VerifiedCandidate, iface: TaskInterface[] = []): DraftEntry {
-  const prompt = draftPrompt(candidate.subject, candidate.body);
+  const prompt = draftPrompt(candidate.subject, candidate.body, candidate.files.map((f) => f.path));
   const module = moduleOf(candidate.files);
   return {
     task: {

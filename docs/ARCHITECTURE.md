@@ -219,6 +219,8 @@ export default {
 
 题面确认采用“编辑文件”的方式：core 不读取输入，交互式确认以后可以由 TUI 或 Web 界面在同一套 API 上实现。
 
+**题面草稿**（`suite/prompt.ts` 的 `draftPrompt`）：取提交标题（去掉类型前缀和 PR 编号），正文只保留第一个 Markdown 标题之前的文字和标题像背景/动机/问题的小节（如“背景”“Why”“Motivation”“Problem”）；代码块、勾选清单、`Refs #N` 之类的 Issue 链接、机器人页脚、trailer，以及提到改动文件的行都会去掉。`suite review` 报告泄露时附上触发警告的那一行（`> ...`），方便在长题面中定位。
+
 **测试数据**：测试读取的样例文件（fixtures、快照、mock、testdata）属于验收测试的一部分。`mine` 把匹配以下规则的改动文件归为 `test-support`：路径中含 `fixture/`、`fixtures/`、`__fixtures__/`、`__snapshots__/`、`__mocks__/`、`testdata/`、`test-data/`、`test_data/` 目录，或以 `.snap` 结尾（二进制文件也算）；`doki.config` 的 `testSupport` 可追加 glob（`*` 匹配单段路径，`**` 跨段）。文件名本身是测试的（如 `*.test.ts`）仍算测试。测试数据存入 `Task.supportFiles`，与测试文件一样：fail-to-pass 验证时随测试放进父 commit，运行时在 Agent 结束后才放入，Agent 看不到；它们不计入改动规模，也不传给测试命令的 `{files}`。
 
 **接口说明**（`suite/interface.ts`）：`suite draft` 和 `suite add` 为每道题提取验收测试依赖的接口，存入 `Task.interface`（每个文件的路径、是否新文件、声明列表）。规则：
