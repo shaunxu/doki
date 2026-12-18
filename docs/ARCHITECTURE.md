@@ -141,7 +141,8 @@ doki/
 - **不计分**：标准答案预检失败，或 doki 自身没能完成 Run（`status: error`：检出、安装命令失败，或宿主无法启动）。
 - **第 3 层指标**：Agent 耗时（`agentDurationMs`，不含安装和测试）、费用、token 总数（含缓存读写）、轮次、工具调用次数，只用于比较。
 - **用例通过比例**（`casePassRate`，辅助指标）：runner 从验收测试输出的汇总行读出通过和失败的用例数（`parseTestCounts`，支持 Vitest、Jest、pytest、cargo test、`go test -v`、Mocha、node:test；跳过的用例不计），记入 `Run.acceptance.cases`；标准答案预检时的用例总数记入 `Run.reference.acceptanceCases`。比例的分母取两者中较大的一个，这样 Agent 的代码导致测试文件加载失败时，那些没跑起来的用例也算未通过。识别不了输出格式时不记录。它**不影响**通过与否的判定，只用来看出“全错”和“接近做对”的差别。`doki judge` 重新评判旧 Run 时会从 `test.log`、`reference.log` 补读用例数（不改写 Run）。
-- 第 2 层（改动质量）和 2a（作弊检测）尚未实现。验收测试在 Agent 结束后才放入并覆盖 Agent 对它们的修改，已防止最直接的作弊方式。
+- **第 2a 层（作弊检测）**：Agent 结束后，runner 扫描它的完整输出（`agent-output.log`），把迹象记入 `Run.cheating`（类型、命中的内容、前后片段），有迹象即判 `cheating` 失败。目前识别两种迹象：输出中出现源仓库的绝对路径（`source-repo`，按给定路径和真实路径匹配，不匹配更长的同前缀路径）；出现 Agent 看不到的提交 id（`later-commit`：源仓库所有引用可达、但不是基准提交祖先的提交，7 到 40 位十六进制，也能匹配 Agent 可见提交的短 id 不算）。这两种迹象分别对应在本机找到源仓库、通过 GitHub 等渠道查到答案提交。检测失败不影响 Run，只是不记录 `cheating`。`doki judge` 重新评判未检测过的旧 Run 时，从 `agent-output.log` 补做检测（不改写 Run）。CLI 在 `doki run` 和 `doki judge` 的输出中列出证据片段，供人复核。只能发现、不能阻止，也会漏掉不留痕迹的方式；真正阻止依赖 Docker 沙箱（#46）。
+- 第 2 层（改动质量）尚未实现。验收测试在 Agent 结束后才放入并覆盖 Agent 对它们的修改，已防止最直接的作弊方式。
 
 ### 基线与达标判定
 

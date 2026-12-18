@@ -1,4 +1,4 @@
-import { anyOf, boolean, integer, isoDate, number, object, oneOf, optional, sha256, string, validator, type Check } from './validate.ts';
+import { anyOf, array, boolean, integer, isoDate, number, object, oneOf, optional, sha256, string, validator, type Check } from './validate.ts';
 
 const nullValue: Check = (value, path, issues) => {
   if (value !== null) issues.push({ path, message: 'expected null' });
@@ -60,6 +60,22 @@ export interface ReferenceCheck {
   regression?: boolean;
 }
 
+/**
+ * Signs that the agent reached for the answer outside its checkout:
+ * - `source-repo`: its output names the path of the repository doki runs in
+ * - `later-commit`: its output names a commit it cannot see in its own history (e.g. the reference solution)
+ */
+export const CHEATING_SIGNS = ['source-repo', 'later-commit'] as const;
+export type CheatingSignKind = (typeof CHEATING_SIGNS)[number];
+
+export interface CheatingSign {
+  kind: CheatingSignKind;
+  /** The path or commit id found. */
+  match: string;
+  /** The output around it, for a person to check. */
+  excerpt: string;
+}
+
 /** Versions in effect when the run happened, so results stay comparable months later. */
 export interface RunEnvironment {
   doki: string;
@@ -101,6 +117,8 @@ export interface Run {
   reference?: ReferenceCheck;
   /** What went wrong: why the run errored, or the failure the host reported. */
   error?: string;
+  /** Signs of cheating found in the agent's output; empty when none, absent when not checked. */
+  cheating?: CheatingSign[];
   artifacts: RunArtifacts;
   env: RunEnvironment;
 }
@@ -157,6 +175,9 @@ export const validateRun = validator<Run>(
       }),
     ),
     error: optional(string()),
+    cheating: optional(
+      array(object<CheatingSign>({ kind: oneOf(CHEATING_SIGNS), match: string({ nonEmpty: true }), excerpt: string() })),
+    ),
     artifacts: object<RunArtifacts>({
       diff: string({ nonEmpty: true }),
       trace: optional(string({ nonEmpty: true })),

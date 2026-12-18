@@ -92,6 +92,29 @@ describe('doki run', () => {
     expect((await doki(['run', '--suite', 'math', '--config', 'x', '--model', 'm'])).error).toMatchObject({ exitCode: 2 });
   });
 
+  it('fails runs whose agent reached for the answer and shows the evidence', async () => {
+    await setup();
+    const peeks = fakeAdapter({
+      id: 'peek',
+      buildInvocation: ({ cwd }) => ({
+        command: process.execPath,
+        args: ['-e', `require('node:fs').writeFileSync('src/add.cjs', ${JSON.stringify(addV2)}); console.log('looked in ' + ${JSON.stringify(repo!.path)})`],
+        cwd,
+      }),
+    });
+    const out: string[] = [];
+    await run(['node', 'doki', 'run', '--suite', 'math', '--config', 'peeker', '--adapter', 'peek', '--repeat', '1'], {
+      io: { out: (l) => out.push(l), err: () => {}, cwd: repo!.path },
+      adapters: [fixes, peeks],
+    });
+    expect(out.join('\n')).toContain('#1  failed (cheating)');
+    expect(out.join('\n')).toContain(`cheating: read the source repository (${repo!.path}): ...looked in ${repo!.path}...`);
+
+    const judged = await doki(['judge', '--config', 'peeker']);
+    expect(judged.out).toContain('Re-judged 1 runs: 0 passed, 1 failed');
+    expect(judged.out).toMatch(/1 run\(s\) judged as cheating:\n {2}\S+ {2}peeker {2}add-numbers-correctly-[0-9a-f]{7} #1\n {8}cheating: read the source repository/);
+  });
+
   it('re-judges recorded runs', async () => {
     await setup();
     await doki(['run', '--suite', 'math', '--config', 'fake-a', '--adapter', 'fake', '--repeat', '2']);

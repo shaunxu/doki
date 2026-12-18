@@ -1,11 +1,12 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentAdapter, AgentConfig, Suite, Task } from '@doki/schema';
 import { createTempRepo, fakeAdapter, type TempRepo } from '@doki/testkit';
 import type { RunEvent } from '../events/events.ts';
 import { openLedger, type Ledger } from '../ledger/ledger.ts';
+import { judgeStoredRuns } from '../judge/service.ts';
 import { runSuite } from './runner.ts';
 
 const addV1 = 'module.exports = (a, b) => a - b;\n';
@@ -256,6 +257,38 @@ describe('runSuite', () => {
     const [run] = await runSuite(l, { suite: counted, config, adapter: scripted('console.log("did nothing")'), repeat: 1 });
     expect(run).toMatchObject({ acceptance: { exitCode: 1, cases: { passed: 0, failed: 1, total: 1 } }, reference: { acceptance: true, acceptanceCases: 1 } });
     expect(l.getVerdict(run!.id)?.metrics.casePassRate).toBe(0);
+  });
+
+  it('fails a run whose agent names the source repository or a later commit, also when re-judged', async () => {
+    const { suite, ledger: l, repo: r } = await setup();
+    const reference = suite.tasks[0]!.referenceCommit;
+    const peeking = scripted(`console.log(${JSON.stringify(r.path)} + ' ' + ${JSON.stringify(reference.slice(0, 9))})`);
+    const [run] = await runSuite(l, { suite, config, adapter: peeking, repeat: 1 });
+    expect(run!.cheating!.map((s) => [s.kind, s.match])).toEqual([['source-repo', r.path], ['later-commit', reference.slice(0, 9)]]);
+    expect(l.getVerdict(run!.id)?.failures).toContain('cheating');
+
+    const [clean] = await runSuite(l, { suite, config, adapter: scripted('console.log("fixed it")'), repeat: 1 });
+    expect(clean!.cheating).toEqual([]);
+
+    // Runs recorded before the check are checked from their agent output when re-judged.
+    const file = join(l.runDir(run!.id), 'run.json');
+    const { cheating: _, ...unchecked } = JSON.parse(await readFile(file, 'utf8'));
+    await writeFile(file, JSON.stringify(unchecked));
+    const judged = await judgeStoredRuns(r.path, { configId: config.id });
+    expect(judged.find((j) => j.run.id === run!.id)?.verdict.failures).toContain('cheating');
+    expect(judged.find((j) => j.run.id === clean!.id)?.verdict.failures).not.toContain('cheating');
+  });
+
+  it('does not count the agent\'s own working copy kept inside the repository as cheating', async () => {
+    const { suite, ledger: l } = await setup();
+    const [run] = await runSuite(l, { suite, config, adapter: scripted('console.log("cwd=" + process.cwd())'), repeat: 1, keepWorktrees: true });
+    expect(await readFile(join(l.runDir(run!.id), 'agent-output.log'), 'utf8')).toContain(join(l.runDir(run!.id), 'worktree'));
+    expect(run!.cheating).toEqual([]);
+    const file = join(l.runDir(run!.id), 'run.json');
+    const { cheating: _, ...unchecked } = JSON.parse(await readFile(file, 'utf8'));
+    await writeFile(file, JSON.stringify(unchecked));
+    const [judged] = await judgeStoredRuns(l.repo, { configId: config.id });
+    expect(judged!.verdict.failures).not.toContain('cheating');
   });
 
   it('refuses a config the adapter cannot run before starting any run', async () => {

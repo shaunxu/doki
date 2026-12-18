@@ -1,6 +1,6 @@
 import type { Command } from 'commander';
 import { createDoki, type RunEvent } from '@doki/core';
-import type { Run, Verdict } from '@doki/schema';
+import type { CheatingSignKind, Run, Verdict } from '@doki/schema';
 import type { CliContext, CliIO } from '../context.ts';
 import { parsePositive } from '../options.ts';
 
@@ -36,8 +36,21 @@ function reporter(io: CliIO): (event: RunEvent) => void {
     }
     else if (event.type === 'run-start') io.err(`[${event.index + 1}/${event.total}] ${event.taskId} #${event.attempt} (${event.runId})`);
     else if (event.type === 'run-phase') io.err(`        ${event.phase}`);
-    else if (event.type === 'run-end') io.out(`[${event.index + 1}/${event.total}] ${describe(event.run, event.verdict)}`);
+    else if (event.type === 'run-end') {
+      io.out(`[${event.index + 1}/${event.total}] ${describe(event.run, event.verdict)}`);
+      for (const line of describeCheating(event.run)) io.out(line);
+    }
   };
+}
+
+const CHEATING_LABELS: Record<CheatingSignKind, string> = {
+  'source-repo': 'read the source repository',
+  'later-commit': 'named a commit outside its history',
+};
+
+/** Indented evidence lines for a run whose agent reached for the answer. */
+export function describeCheating(run: Run): string[] {
+  return (run.cheating ?? []).map((sign) => `        cheating: ${CHEATING_LABELS[sign.kind]} (${sign.match}): ...${sign.excerpt}...`);
 }
 
 export function describeVerdict(verdict: Verdict): string {
