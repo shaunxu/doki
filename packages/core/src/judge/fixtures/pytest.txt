@@ -1,0 +1,28 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.0, pytest-9.0.1, pluggy-1.6.0
+rootdir: /project
+collected 5 items
+
+test_math.py ..sFE                                                       [100%]
+
+==================================== ERRORS ====================================
+______________________ ERROR at setup of test_uses_broken _______________________
+
+    @pytest.fixture
+    def broken():
+>       raise RuntimeError("fixture fails")
+E       RuntimeError: fixture fails
+
+test_math.py:18: RuntimeError
+=================================== FAILURES ===================================
+___________________________ test_multiplies_wrongly ____________________________
+
+    def test_multiplies_wrongly():
+>       assert 2 * 2 == 5
+E       assert (2 * 2) == 5
+
+test_math.py:10: AssertionError
+=========================== short test summary info ============================
+FAILED test_math.py::test_multiplies_wrongly - assert (2 * 2) == 5
+ERROR test_math.py::test_uses_broken - RuntimeError: fixture fails
+============ 1 failed, 2 passed, 1 skipped, 1 error in 0.04s =============

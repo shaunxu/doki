@@ -1,0 +1,22 @@
+FAIL ./jest.test.cjs
+  ● multiplies wrongly
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 5
+    Received: 4
+
+      1 | test('adds', () => expect(1 + 1).toBe(2));
+      2 | test('subtracts', () => expect(2 - 1).toBe(1));
+    > 3 | test('multiplies wrongly', () => expect(2 * 2).toBe(5));
+        |                                                ^
+      4 | test.skip('skipped', () => {});
+      5 |
+
+      at Object.<anonymous> (jest.test.cjs:3:48)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 1 skipped, 2 passed, 4 total
+Snapshots:   0 total
+Time:        0.394 s
+Ran all test suites.

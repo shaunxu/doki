@@ -1,0 +1,30 @@
+   Compiling math v0.1.0 (/project)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.52s
+     Running unittests src/lib.rs (target/debug/deps/math-1a2b3c4d5e6f7a8b)
+
+running 3 tests
+test tests::adds ... ok
+test tests::skipped ... ignored
+test tests::multiplies ... FAILED
+
+failures:
+
+---- tests::multiplies stdout ----
+
+thread 'tests::multiplies' panicked at src/lib.rs:12:9:
+assertion `left == right` failed
+  left: 4
+ right: 5
+
+failures:
+    tests::multiplies
+
+test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/integration.rs (target/debug/deps/integration-9f8e7d6c5b4a3f2e)
+
+running 1 test
+test subtracts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

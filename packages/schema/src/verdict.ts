@@ -1,4 +1,4 @@
-import { array, integer, number, object, oneOf, optional, string, validator } from './validate.ts';
+import { array, integer, number, object, oneOf, optional, string, validator, type Check } from './validate.ts';
 
 /** Reasons a run fails the correctness gate (layer 1) or is caught cheating (layer 2a). */
 export const FAILURE_REASONS = [
@@ -25,6 +25,12 @@ export interface VerdictMetrics {
   totalTokens?: number;
   turns?: number;
   toolCalls?: number;
+  /**
+   * Share of acceptance test cases that pass (0 to 1), an auxiliary figure: the outcome still needs all of them.
+   * The denominator is the larger of the cases counted in this run and on the reference solution, so tests that
+   * failed to load do not inflate it. Absent when the test output format is not recognised.
+   */
+  casePassRate?: number;
 }
 
 /**
@@ -46,6 +52,10 @@ export interface Verdict {
 }
 
 const count = () => integer(0);
+const ratio: Check = (value, path, issues) => {
+  number({ min: 0 })(value, path, issues);
+  if (typeof value === 'number' && value > 1) issues.push({ path, message: 'must be <= 1' });
+};
 
 export const validateVerdict = validator<Verdict>(
   object<Verdict>({
@@ -59,6 +69,7 @@ export const validateVerdict = validator<Verdict>(
       totalTokens: optional(count()),
       turns: optional(count()),
       toolCalls: optional(count()),
+      casePassRate: optional(ratio),
     }),
   }),
   (verdict, issues) => {

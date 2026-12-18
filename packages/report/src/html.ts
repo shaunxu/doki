@@ -46,6 +46,9 @@ function cell(score: Aggregate | undefined): string {
     `<div class="rate">${percent(score.passRate)}</div>`,
     `<div class="bar"><span style="width:${width}%"></span></div>`,
     `<div class="detail">${score.passedRuns}/${score.scoredRuns} runs · ${dollars(score.avgCostUsd)}/run · ${duration(score.avgDurationMs)}</div>`,
+    ...(score.avgCasePassRate !== undefined
+      ? [`<div class="detail" title="Average share of acceptance test cases passing">${percent(score.avgCasePassRate)} of test cases</div>`]
+      : []),
     '</td>',
   ].join('');
 }

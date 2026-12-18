@@ -1,0 +1,24 @@
+
+
+  math
+    ✔ adds
+    ✔ subtracts
+    1) multiplies wrongly
+    - skipped
+
+
+  2 passing (7ms)
+  1 pending
+  1 failing
+
+  1) math
+       multiplies wrongly:
+
+      AssertionError [ERR_ASSERTION]: 4 == 5
+      + expected - actual
+
+      -4
+      +5
+
+      at Context.<anonymous> (mocha.spec.cjs:5:41)
+      at process.processImmediate (node:internal/timers:574:21)

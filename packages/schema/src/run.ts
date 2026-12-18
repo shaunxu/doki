@@ -26,12 +26,21 @@ export interface RunArtifacts {
   referenceLog?: string;
 }
 
+/** Test cases counted from a test runner's summary. Skipped tests are left out: total = passed + failed. */
+export interface TestCounts {
+  passed: number;
+  failed: number;
+  total: number;
+}
+
 /** Outcome of a shell command run after the agent finished (tests, build). Raw facts; the Verdict interprets them. */
 export interface AcceptanceResult {
   /** null when the tests were killed (timeout or abort). */
   exitCode: number | null;
   timedOut: boolean;
   durationMs: number;
+  /** Acceptance tests only: test cases counted from the output, when its format is recognised. */
+  cases?: TestCounts;
 }
 
 /** The same command outcome for the build and the existing-test checks. */
@@ -43,6 +52,8 @@ export type CheckResult = AcceptanceResult;
  */
 export interface ReferenceCheck {
   acceptance: boolean;
+  /** Test cases the acceptance tests count on the reference solution, when the output format is recognised. */
+  acceptanceCases?: number;
   /** Absent when no build command is configured. */
   build?: boolean;
   /** Absent when no regression command is configured. */
@@ -95,8 +106,20 @@ export interface Run {
 }
 
 const count = () => integer(0);
+const testCounts: Check = (value, path, issues) => {
+  object<TestCounts>({ passed: count(), failed: count(), total: count() })(value, path, issues);
+  const c = value as TestCounts;
+  if (typeof c === 'object' && c !== null && c.total !== c.passed + c.failed) {
+    issues.push({ path: path + '.total', message: 'must equal passed + failed' });
+  }
+};
 const commandResult = () =>
-  object<AcceptanceResult>({ exitCode: anyOf(integer(), nullValue), timedOut: boolean(), durationMs: number({ min: 0 }) });
+  object<AcceptanceResult>({
+    exitCode: anyOf(integer(), nullValue),
+    timedOut: boolean(),
+    durationMs: number({ min: 0 }),
+    cases: optional(testCounts),
+  });
 
 export const validateRun = validator<Run>(
   object<Run>({
@@ -126,7 +149,12 @@ export const validateRun = validator<Run>(
     build: optional(commandResult()),
     regression: optional(commandResult()),
     reference: optional(
-      object<ReferenceCheck>({ acceptance: boolean(), build: optional(boolean()), regression: optional(boolean()) }),
+      object<ReferenceCheck>({
+        acceptance: boolean(),
+        acceptanceCases: optional(count()),
+        build: optional(boolean()),
+        regression: optional(boolean()),
+      }),
     ),
     error: optional(string()),
     artifacts: object<RunArtifacts>({

@@ -17,6 +17,8 @@ export interface Aggregate {
   avgCostUsd?: number;
   /** Average agent time over scored runs. */
   avgDurationMs?: number;
+  /** Average share of passing acceptance test cases, over scored runs whose test output could be counted. */
+  avgCasePassRate?: number;
   /** Quality warnings on scored runs. */
   warnings: number;
 }
@@ -29,6 +31,7 @@ export interface TaskScore {
   scoredRuns: number;
   passedRuns: number;
   passRate: number | null;
+  avgCasePassRate?: number;
 }
 
 /** How one config did on one suite version. */

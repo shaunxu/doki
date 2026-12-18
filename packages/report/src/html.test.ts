@@ -53,6 +53,12 @@ describe('renderReport', () => {
     expect(html).toContain('Front: oc-model-b → cc-sonnet');
   });
 
+  it('shows the test case pass rate when known', () => {
+    const counted: ReportData = { ...data, suites: [{ ...data.suites[0]!, scorecards: [card('x', { ...agg(0.5), avgCasePassRate: 0.83 }, agg(0.5))] }] };
+    expect(renderReport(counted)).toContain('83% of test cases');
+    expect(renderReport(data)).not.toContain('of test cases');
+  });
+
   it('explains an empty report', () => {
     expect(renderReport({ generatedAt: 'now', suites: [] })).toContain('No runs yet.');
   });

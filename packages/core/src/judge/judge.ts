@@ -11,7 +11,19 @@ export function metricsOf(run: Run): VerdictMetrics {
     ...(t ? { totalTokens: t.input + t.output + (t.cacheRead ?? 0) + (t.cacheWrite ?? 0) } : {}),
     ...(run.turns !== undefined ? { turns: run.turns } : {}),
     ...(run.toolCalls !== undefined ? { toolCalls: run.toolCalls } : {}),
+    ...casePassRateOf(run),
   };
+}
+
+/**
+ * Auxiliary: the share of acceptance test cases that pass. Measured against the larger of this run's count and
+ * the reference solution's, so a test file the agent's code fails to load still counts against it.
+ */
+function casePassRateOf(run: Run): { casePassRate?: number } {
+  const cases = run.acceptance?.cases;
+  if (!cases) return {};
+  const total = Math.max(cases.total, run.reference?.acceptanceCases ?? 0);
+  return total > 0 ? { casePassRate: Math.min(1, cases.passed / total) } : {};
 }
 
 /**
