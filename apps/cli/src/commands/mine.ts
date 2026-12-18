@@ -1,3 +1,4 @@
+import { relative } from 'node:path';
 import type { Command } from 'commander';
 import { createDoki, type Candidate, type MineThresholds, type VerifyProgress, type VerifyResult } from '@doki/core';
 import type { CliContext } from '../context.ts';
@@ -118,9 +119,30 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
         for (const v of verification) {
           const status = v.accepted ? 'accepted' : `rejected  ${v.rejection?.reason}: ${v.rejection?.detail}`;
           io.out(`  ${short(v.commit)}  ${status}`);
+          if (!v.accepted) for (const line of describeRejection(v, doki.repo)) io.out(`             ${line}`);
         }
       }
     });
+}
+
+const TAIL_LINES = 5;
+
+/**
+ * Why a candidate was rejected, from the output of the command that decided it: the last lines of a failed
+ * command, and where its complete log is.
+ */
+export function describeRejection(result: VerifyResult, repo: string): string[] {
+  // The deciding command: the last failure (setup, reference run), or the last run (base passing without the fix).
+  const attempt = result.attempts.filter((a) => a.timedOut || a.exitCode !== 0).at(-1) ?? result.attempts.at(-1);
+  if (!attempt) return [];
+  const lines: string[] = [];
+  const failed = attempt.timedOut || attempt.exitCode !== 0;
+  if (failed && result.rejection?.reason !== 'passes-without-fix') {
+    const tail = attempt.outputTail.split('\n').filter((l) => l.trim()).slice(-TAIL_LINES);
+    for (const line of tail) lines.push(`| ${line.length > 160 ? `${line.slice(0, 157)}...` : line}`);
+  }
+  if (attempt.log) lines.push(`log: ${relative(repo, attempt.log) || attempt.log}`);
+  return lines;
 }
 
 function reportProgress(err: (line: string) => void, event: VerifyProgress): void {

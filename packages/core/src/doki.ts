@@ -1,4 +1,5 @@
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { VERIFY_DIR, dokiDir } from './ledger/paths.ts';
 import type { AgentAdapter } from '@doki/schema';
 import { detectAgent, type AgentDetection } from './agents/detect.ts';
 import { headCommit, isGitRepo } from './git/git.ts';
@@ -50,7 +51,10 @@ export interface Doki {
   projectConfig(): Promise<LoadedProjectConfig | undefined>;
   /** Scans git history for commits that could become tasks. Never runs code or calls a model. */
   mine(options?: MineOptions): Promise<MineResult>;
-  /** Fail-to-pass check of each target in a throwaway worktree. Runs the configured test command; never calls a model. */
+  /**
+   * Fail-to-pass check of each target in a throwaway worktree. Runs the configured test command; never calls a model.
+   * Complete command output goes to `.doki/verify/<commit>/` unless `logDir` says otherwise.
+   */
   verify(targets: readonly VerifyTarget[], options: VerifyOptions): Promise<VerifyResult[]>;
   /** Stores the candidates that passed verification in `.doki/candidates.json` for drafting. */
   storeVerified(candidates: readonly Candidate[], results: readonly VerifyResult[]): Promise<number>;
@@ -96,7 +100,7 @@ export function createDoki(options: DokiOptions): Doki {
       return mine(repo, options);
     },
     verify(targets, options) {
-      return verify(repo, targets, options);
+      return verify(repo, targets, { logDir: join(dokiDir(repo), VERIFY_DIR), ...options });
     },
     storeVerified: (candidates, results) => storeVerified(repo, candidates, results),
     draftSuite: (options) => createDraft(repo, options),
