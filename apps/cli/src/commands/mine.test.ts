@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTempRepo, fakeAdapter, type TempRepo } from '@doki/testkit';
@@ -92,6 +92,27 @@ describe('doki mine', () => {
     expect(text).not.toContain('| step 3');
     expect(text).toContain(`log: .doki/verify/${head}/setup.log`);
     expect(readFileSync(join(repo.path, '.doki', 'verify', head, 'setup.log'), 'utf8')).toContain('step 1');
+  });
+
+  it('takes limits from doki.config, overridden by flags, and hints at large commits', async () => {
+    repo = await createTempRepo([
+      { message: 'chore: initial import', files: { 'src/app.ts': lines(3) } },
+      ...[1, 2, 3].map((i) => ({ message: `feat: large feature number ${i}`, files: { [`src/f${i}.ts`]: lines(400), [`src/f${i}.test.ts`]: lines(20) } })),
+    ]);
+    const mineHere = async (args: string[]) => {
+      const out: string[] = [];
+      await run(['node', 'doki', 'mine', ...args], { io: { out: (l) => out.push(l), err: () => {}, cwd: repo!.path }, adapters: [fakeAdapter()] });
+      return out.join('\n');
+    };
+    const before = await mineHere([]);
+    expect(before).toContain('Scanned 4 commits since 6m: 0 candidates, 4 excluded');
+    expect(before).toContain('Hint: 3 commits were left out only for their size (420 lines, 2 files).');
+
+    writeFileSync(join(repo.path, 'doki.config.json'), JSON.stringify({ mine: { since: '1y', maxLines: 500 } }));
+    const configured = await mineHere([]);
+    expect(configured).toContain('Scanned 4 commits since 1y: 3 candidates, 1 excluded');
+    expect(configured).not.toContain('Hint:');
+    expect(await mineHere(['--max-lines', '300', '--since', '2y'])).toContain('since 2y: 0 candidates');
   });
 
   it('requires a test command to verify', async () => {

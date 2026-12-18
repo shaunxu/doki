@@ -145,6 +145,27 @@ export function evaluate(
   };
 }
 
+const SIZE_REASONS: readonly ExclusionReason[] = ['too-large', 'too-many-files'];
+
+/** Commits that were left out only because they exceed the size limits. */
+export interface OversizedSummary {
+  count: number;
+  /** Smallest and largest change among them, to help pick new limits. */
+  lines: { min: number; max: number };
+  files: { min: number; max: number };
+}
+
+/**
+ * Summarises commits excluded for their size alone: they would be candidates under larger limits.
+ * Common in histories of squash-merged pull requests. Undefined when there are none.
+ */
+export function oversizedOnly(candidates: readonly Candidate[]): OversizedSummary | undefined {
+  const big = candidates.filter((c) => c.excluded.length > 0 && c.excluded.every((e) => SIZE_REASONS.includes(e.reason)));
+  if (big.length === 0) return undefined;
+  const range = (values: number[]) => ({ min: Math.min(...values), max: Math.max(...values) });
+  return { count: big.length, lines: range(big.map((c) => c.lines)), files: range(big.map((c) => c.fileCount)) };
+}
+
 const LOG_ARGS = ['--no-renames', '--numstat', `--format=${RECORD}%H${FIELD}%P${FIELD}%aI${FIELD}%s${FIELD}%b${FIELD}`];
 
 /** Scans non-merge commits and reports which could become tasks, and why the others cannot. Reads git only. */

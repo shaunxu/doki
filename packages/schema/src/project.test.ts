@@ -19,6 +19,18 @@ describe('project config', () => {
     expect(validateProjectConfig({}).ok).toBe(true);
   });
 
+  it('accepts mine rules and rejects inverted ranges', () => {
+    expect(validateProjectConfig({ mine: { since: '1y', minLines: 5, maxLines: 600, minFiles: 1, maxFiles: 12 } }).ok).toBe(true);
+    const result = validateProjectConfig({ mine: { since: '', minLines: 50, maxLines: 10, minFiles: 3, maxFiles: 2, maxLines2: 1 } });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues.map((i) => i.path)).toEqual(['mine.since', 'mine.maxLines2']);
+    }
+    const inverted = validateProjectConfig({ mine: { minLines: 50, maxLines: 10, minFiles: 3, maxFiles: 2 } });
+    expect(inverted.ok).toBe(false);
+    if (!inverted.ok) expect(inverted.issues.map((i) => i.path)).toEqual(['mine.minLines', 'mine.minFiles']);
+  });
+
   it('rejects empty test-support globs', () => {
     const result = validateProjectConfig({ testSupport: ['ok/**', ''] });
     expect(result.ok).toBe(false);

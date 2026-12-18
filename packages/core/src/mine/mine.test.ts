@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTempRepo, type TempRepo } from '@doki/testkit';
-import { mine, toGitDate, type Candidate } from './mine.ts';
+import { mine, oversizedOnly, toGitDate, type Candidate } from './mine.ts';
 
 const lines = (n: number, tag = 'x') => Array.from({ length: n }, (_, i) => `${tag} ${i}`).join('\n') + '\n';
 
@@ -58,6 +58,17 @@ describe('mine', () => {
     ]);
     // Test data does not count towards the size of the change.
     expect(c).toMatchObject({ lines: 30, fileCount: 2, excluded: [] });
+  });
+
+  it('summarises commits left out only for their size', async () => {
+    const r = await setup();
+    await r.commit({ message: 'feat: big feature one', files: { 'src/a.ts': lines(400), 'src/a.test.ts': lines(20) } });
+    await r.commit({ message: 'feat: big feature two', files: { 'src/b.ts': lines(500), 'src/b.test.ts': lines(30) } });
+    await r.commit({ message: 'feat: big without tests', files: { 'src/c.ts': lines(900) } });
+    const result = await mine(r.path);
+    // The commit without tests would not qualify at any size, so it is not counted.
+    expect(oversizedOnly(result.candidates)).toEqual({ count: 2, lines: { min: 420, max: 530 }, files: { min: 2, max: 2 } });
+    expect(oversizedOnly((await mine(r.path, { thresholds: { maxLines: 1000 } })).candidates)).toBeUndefined();
   });
 
   it('applies each exclusion rule', async () => {

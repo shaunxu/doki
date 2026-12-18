@@ -21,6 +21,16 @@ export interface RegressRules {
   maxRegressedTasks?: number;
 }
 
+/** Which commits `doki mine` keeps. Sizes count changed lines and files in source and tests. */
+export interface MineRules {
+  /** Oldest commit to consider: `6m`, `2w`, `30d`, `1y` or a git date. Default `6m`. */
+  since?: string;
+  minLines?: number;
+  maxLines?: number;
+  minFiles?: number;
+  maxFiles?: number;
+}
+
 /** Project settings from `doki.config.ts` (or .mjs/.js/.json) at the repository root. All fields are optional. */
 export interface ProjectConfig {
   /** Shell command that runs tests; `{files}` expands to the task's test files. */
@@ -42,6 +52,7 @@ export interface ProjectConfig {
   /** Agent configs available to `doki run --config <id>`. */
   agents?: ProjectAgent[];
   regress?: RegressRules;
+  mine?: MineRules;
 }
 
 const minutes = () => integer(1);
@@ -62,6 +73,15 @@ export const validateProjectConfig = validator<ProjectConfig>(
         maxRegressedTasks: optional(integer(0)),
       }),
     ),
+    mine: optional(
+      object<MineRules>({
+        since: optional(string({ nonEmpty: true })),
+        minLines: optional(integer(0)),
+        maxLines: optional(integer(0)),
+        minFiles: optional(integer(0)),
+        maxFiles: optional(integer(0)),
+      }),
+    ),
     agents: optional(
       array((value, path, issues) => {
         if (typeof value === 'object' && value !== null && 'files' in value) {
@@ -74,6 +94,13 @@ export const validateProjectConfig = validator<ProjectConfig>(
     ),
   }),
   (config, issues) => {
+    const { minLines, maxLines, minFiles, maxFiles } = config.mine ?? {};
+    if (minLines !== undefined && maxLines !== undefined && minLines > maxLines) {
+      issues.push({ path: 'mine.minLines', message: `must not exceed mine.maxLines (${maxLines})` });
+    }
+    if (minFiles !== undefined && maxFiles !== undefined && minFiles > maxFiles) {
+      issues.push({ path: 'mine.minFiles', message: `must not exceed mine.maxFiles (${maxFiles})` });
+    }
     const seen = new Set<string>();
     config.agents?.forEach((agent, i) => {
       if (seen.has(agent.id)) issues.push({ path: `agents[${i}].id`, message: `duplicate agent id "${agent.id}"` });
