@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifyFile,
+  globToRegExp,
   guessDifficulty,
   guessTaskType,
   hasUsableDescription,
@@ -25,9 +26,32 @@ describe('classify', () => {
     ['.github/workflows/ci.yml', 'ci'],
     ['.husky/pre-push', 'ci'],
     ['api/user.pb.go', 'generated'],
-    ['src/__snapshots__/a.test.ts.snap', 'generated'],
+    ['src/__snapshots__/a.test.ts.snap', 'test-support'],
+    ['packages/x/src/fixtures/success.jsonl', 'test-support'],
+    ['test/fixtures/data.json', 'test-support'],
+    ['test/fixtures/helpers.test.ts', 'test'],
+    ['test/helpers.ts', 'test'],
+    ['pkg/parse/testdata/in.txt', 'test-support'],
+    ['src/__mocks__/fs.ts', 'test-support'],
+    ['tests/__fixtures__/a.py', 'test-support'],
+    ['vendor/lib/parse_test.go', 'generated'],
+    ['dist/add.test.js', 'generated'],
+    ['node_modules/x/__snapshots__/a.snap', 'generated'],
   ])('classifies %s as %s', (path, kind) => {
     expect(classifyFile(path)).toBe(kind);
+  });
+
+  it('adds test-support patterns from globs', () => {
+    const extra = ['golden/**', 'src/**/*.expected', 'data/?.csv'].map(globToRegExp);
+    expect(classifyFile('golden/out.txt', extra)).toBe('test-support');
+    expect(classifyFile('golden/deep/out.txt', extra)).toBe('test-support');
+    expect(classifyFile('src/parse.expected', extra)).toBe('test-support');
+    expect(classifyFile('src/a/b/parse.expected', extra)).toBe('test-support');
+    expect(classifyFile('data/a.csv', extra)).toBe('test-support');
+    expect(classifyFile('data/ab.csv', extra)).toBe('source');
+    expect(classifyFile('src/golden/out.json', extra)).toBe('source');
+    expect(globToRegExp('a.b+(c)').test('a.b+(c)')).toBe(true);
+    expect(globToRegExp('a.b').test('axb')).toBe(false);
   });
 
   it('guesses task types from messages', () => {

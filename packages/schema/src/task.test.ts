@@ -50,6 +50,11 @@ describe('task', () => {
     }
   });
 
+  it('accepts test data files', () => {
+    expect(validateTask({ ...task, supportFiles: ['src/auth/fixtures/users.json'] }).ok).toBe(true);
+    expect(validateTask({ ...task, supportFiles: [''] }).ok).toBe(false);
+  });
+
   it('requires the reference commit to differ from the base', () => {
     const result = validateTask({ ...task, referenceCommit: task.baseCommit });
     expect(result).toEqual({ ok: false, issues: [{ path: 'referenceCommit', message: 'must differ from baseCommit' }] });

@@ -93,6 +93,37 @@ describe('runSuite', () => {
     ]);
   });
 
+  it('copies the test data in with the tests, after the agent', async () => {
+    repo = await createTempRepo([{ message: 'feat: add', files: { 'src/add.cjs': addV1 } }]);
+    const base = await repo.git('rev-parse', 'HEAD');
+    const readsFixture = "const n = Number(require('node:fs').readFileSync('test/fixtures/n.txt', 'utf8')); if (require('../src/add.cjs')(n, n) !== 4) process.exit(1);\n";
+    const reference = await repo.commit({
+      message: 'fix: add numbers',
+      files: { 'src/add.cjs': addV2, 'test/add.test.cjs': readsFixture, 'test/fixtures/n.txt': '2' },
+    });
+    await repo.git('reset', '-q', '--hard', base);
+    const task: Task = {
+      id: 'fix-add',
+      baseCommit: base,
+      referenceCommit: reference,
+      prompt: 'Adding two numbers gives the wrong result. Make addition correct.',
+      type: 'bugfix',
+      difficulty: 'easy',
+      testFiles: ['test/add.test.cjs'],
+      supportFiles: ['test/fixtures/n.txt'],
+      testCommand: 'node test/add.test.cjs',
+    };
+    const suite: Suite = { name: 'math', version: 1, createdAt: '2026-12-17T00:00:00Z', tasks: [task] };
+    ledger = openLedger(repo.path);
+    ledger.saveSuite(suite);
+    const peeks = scripted(
+      `const fs = require('node:fs'); console.log('fixture visible: ' + fs.existsSync('test/fixtures/n.txt')); fs.writeFileSync('src/add.cjs', ${JSON.stringify(addV2)});`,
+    );
+    const [run] = await runSuite(ledger, { suite, config, adapter: peeks, repeat: 1 });
+    expect(await readFile(join(ledger.runDir(run!.id), 'agent-output.log'), 'utf8')).toContain('fixture visible: false');
+    expect(run).toMatchObject({ status: 'completed', reference: { acceptance: true }, acceptance: { exitCode: 0 } });
+  });
+
   it('tells the agent the interface the acceptance tests use', async () => {
     const { suite, ledger: l } = await setup();
     const task = { ...suite.tasks[0]!, interface: [{ path: 'src/add.cjs', declarations: ['module.exports = (a, b) =>'] }] };

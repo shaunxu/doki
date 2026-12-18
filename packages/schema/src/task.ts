@@ -46,6 +46,11 @@ export interface Task {
   interface?: TaskInterface[];
   /** Acceptance test files, copied in only after the agent finishes. */
   testFiles: string[];
+  /**
+   * Files the acceptance tests read (fixtures, snapshots, ...), copied in with them after the agent finishes.
+   * Not passed to the test command.
+   */
+  supportFiles?: string[];
   /** Shell command that runs the acceptance tests; exit code 0 means pass. */
   testCommand: string;
 }
@@ -69,6 +74,7 @@ export const taskCheck: Check = object<Task>({
     ),
   ),
   testFiles: array(string({ nonEmpty: true }), { nonEmpty: true }),
+  supportFiles: optional(array(string({ nonEmpty: true }))),
   testCommand: string({ nonEmpty: true }),
 });
 

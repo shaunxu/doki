@@ -25,6 +25,11 @@ export interface RegressRules {
 export interface ProjectConfig {
   /** Shell command that runs tests; `{files}` expands to the task's test files. */
   testCommand?: string;
+  /**
+   * Extra globs for files the tests read (fixtures, snapshots, ...), on top of the built-in patterns.
+   * They travel with the acceptance tests. `*` matches within a path segment, `**` across segments.
+   */
+  testSupport?: string[];
   /** Shell command run in each fresh checkout before tests or the agent, e.g. `pnpm install`. */
   setupCommand?: string;
   /** Shell command that builds the project; a run whose build fails is judged failed. */
@@ -44,6 +49,7 @@ const minutes = () => integer(1);
 export const validateProjectConfig = validator<ProjectConfig>(
   object<ProjectConfig>({
     testCommand: optional(string({ nonEmpty: true })),
+    testSupport: optional(array(string({ nonEmpty: true }))),
     setupCommand: optional(string({ nonEmpty: true })),
     buildCommand: optional(string({ nonEmpty: true })),
     regressionCommand: optional(string({ nonEmpty: true })),

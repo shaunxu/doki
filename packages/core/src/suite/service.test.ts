@@ -123,6 +123,18 @@ describe('suite workflow', () => {
       testFiles: ['src/tax/rate.test.ts'],
       testCommand: 'npm test',
     });
+    expect(entry.task.supportFiles).toBeUndefined();
+    const withData = await r.commit({
+      message: 'feat(tax): load rates from a table',
+      files: { 'src/tax/rate.ts': 'export const x = 1;\n', 'src/tax/fixtures/rates.csv': 'DE,0.2\n', 'src/tax/rate.test.ts': 'x\n' },
+    });
+    const added = await addManualTask(r.path, {
+      commit: withData,
+      prompt: 'Prices need to include tax. Load rates from the table.',
+      testFiles: ['src/tax/rate.test.ts'],
+      testCommand: 'npm test',
+    });
+    expect(added.entry.task.supportFiles).toEqual(['src/tax/fixtures/rates.csv']);
     expect(entry.task.interface).toEqual([
       { path: 'src/tax/rate.ts', newFile: true, declarations: ['export function rateFor(country: string): number'] },
     ]);
