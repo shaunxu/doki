@@ -124,6 +124,20 @@ describe('runSuite', () => {
     expect(run).toMatchObject({ status: 'completed', reference: { acceptance: true }, acceptance: { exitCode: 0 } });
   });
 
+  it('passes the environment the adapter asks for to the agent', async () => {
+    const { suite, ledger: l } = await setup();
+    const withEnv = fakeAdapter({
+      buildInvocation: ({ cwd }) => ({
+        command: process.execPath,
+        args: ['-e', 'console.log("setting=" + process.env.DOKI_TEST_SETTING + " path=" + (process.env.PATH ? "kept" : "lost"))'],
+        cwd,
+        env: { DOKI_TEST_SETTING: 'on' },
+      }),
+    });
+    const [run] = await runSuite(l, { suite, config, adapter: withEnv, repeat: 1 });
+    expect(await readFile(join(l.runDir(run!.id), 'agent-output.log'), 'utf8')).toContain('setting=on path=kept');
+  });
+
   it('tells the agent the interface the acceptance tests use', async () => {
     const { suite, ledger: l } = await setup();
     const task = { ...suite.tasks[0]!, interface: [{ path: 'src/add.cjs', declarations: ['module.exports = (a, b) =>'] }] };

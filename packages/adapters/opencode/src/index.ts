@@ -6,9 +6,19 @@ import type { AgentAdapter, AgentOutputSummary, ConfigParamValue, TokenUsage } f
  * - `auto`: auto-approve permissions that are not explicitly denied (`--auto`). OpenCode allows every tool by
  *   default, so this only matters when the user's OpenCode config sets some permissions to "ask".
  *
+ * - `webSearch`: keep OpenCode's `websearch` tool (default `false`). It needs a web search integration set up
+ *   in OpenCode; without one, a non-interactive run cancels the setup request and exits with an error, cutting
+ *   the agent off. Disabled, the agent can still fetch pages it knows with `webfetch`.
+ *
  * Model variants go in the model itself: `provider/model#variant`.
  */
-export const OPENCODE_PARAMS = ['agent', 'auto'] as const;
+export const OPENCODE_PARAMS = ['agent', 'auto', 'webSearch'] as const;
+
+/**
+ * Config layered on top of the user's own OpenCode config for every run (OpenCode reads it from this variable).
+ * Disables web search, which cannot be set up without someone at the keyboard.
+ */
+export const NO_WEB_SEARCH_CONFIG = JSON.stringify({ permission: { websearch: 'deny' } });
 
 function param(params: Record<string, ConfigParamValue>, key: string, kind: 'string' | 'boolean'): ConfigParamValue | undefined {
   const value = params[key];
@@ -108,7 +118,8 @@ export const openCodeAdapter: AgentAdapter = {
     if (param(params, 'auto', 'boolean') === true) args.push('--auto');
     // `--` so a prompt starting with "-" is never read as a flag.
     args.push('--', prompt);
-    return { command: 'opencode', args, cwd };
+    if (param(params, 'webSearch', 'boolean') === true) return { command: 'opencode', args, cwd };
+    return { command: 'opencode', args, cwd, env: { OPENCODE_CONFIG_CONTENT: NO_WEB_SEARCH_CONFIG } };
   },
   parseOutput: parseOpenCodeOutput,
   parseVersion: (output) => /\d+\.\d+\.\d+(?:[-+][\w.]+)?/.exec(output)?.[0],

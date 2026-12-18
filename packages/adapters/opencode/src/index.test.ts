@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { openCodeAdapter, parseOpenCodeOutput } from './index.ts';
+import { NO_WEB_SEARCH_CONFIG, openCodeAdapter, parseOpenCodeOutput } from './index.ts';
 
 // Recorded from opencode v2.6.3 (`run --format json`), ids scrubbed.
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -11,8 +11,19 @@ const build = (config: Record<string, unknown> = {}, prompt = 'fix the bug') =>
 const BASE = ['run', '--format', 'json', '--standalone', '--archived'];
 
 describe('openCodeAdapter.buildInvocation', () => {
-  it('runs non-interactively with JSON events on a private server', () => {
-    expect(build()).toEqual({ command: 'opencode', args: [...BASE, '--', 'fix the bug'], cwd: '/repo' });
+  it('runs non-interactively with JSON events on a private server, without web search', () => {
+    expect(build()).toEqual({
+      command: 'opencode',
+      args: [...BASE, '--', 'fix the bug'],
+      cwd: '/repo',
+      env: { OPENCODE_CONFIG_CONTENT: '{"permission":{"websearch":"deny"}}' },
+    });
+    expect(JSON.parse(NO_WEB_SEARCH_CONFIG)).toEqual({ permission: { websearch: 'deny' } });
+  });
+
+  it('keeps web search when asked to', () => {
+    expect(build({ params: { webSearch: true } }).env).toBeUndefined();
+    expect(build({ params: { webSearch: false } }).env).toEqual({ OPENCODE_CONFIG_CONTENT: NO_WEB_SEARCH_CONFIG });
   });
 
   it('passes model and params', () => {
@@ -28,6 +39,7 @@ describe('openCodeAdapter.buildInvocation', () => {
   it('rejects unknown or mistyped params', () => {
     expect(() => build({ params: { effort: 'high' } })).toThrow(/unknown opencode param\(s\): effort/);
     expect(() => build({ params: { auto: 'yes' } })).toThrow(/"auto" must be a boolean/);
+    expect(() => build({ params: { webSearch: 1 } })).toThrow(/"webSearch" must be a boolean/);
   });
 });
 
