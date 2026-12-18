@@ -1,12 +1,20 @@
 import { relative } from 'node:path';
 import type { Command } from 'commander';
-import { createDoki, type Candidate, type MineThresholds, type VerifyProgress, type VerifyResult } from '@doki/core';
+import {
+  DEFAULT_THRESHOLDS,
+  createDoki,
+  oversizedOnly,
+  type Candidate,
+  type MineThresholds,
+  type VerifyProgress,
+  type VerifyResult,
+} from '@doki/core';
 import type { CliContext } from '../context.ts';
 import { parseCount, parsePositive } from '../options.ts';
 
 interface MineFlags {
   repo: string;
-  since: string;
+  since?: string;
   until?: string;
   all?: boolean;
   json?: boolean;
@@ -33,12 +41,12 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
     .command('mine')
     .description('Find commits in git history that could become tasks (reads git only)')
     .option('-C, --repo <path>', 'repository to scan', io.cwd)
-    .option('--since <when>', 'oldest commit to consider: 6m, 2w, 30d, 1y or a git date', '6m')
+    .option('--since <when>', 'oldest commit to consider: 6m, 2w, 30d, 1y or a git date (default: doki.config, else 6m)')
     .option('--until <when>', 'newest commit to consider')
-    .option('--min-lines <n>', 'minimum changed lines in source and tests (default 10)', parseCount)
-    .option('--max-lines <n>', 'maximum changed lines in source and tests (default 300)', parseCount)
-    .option('--min-files <n>', 'minimum changed source and test files (default 1)', parseCount)
-    .option('--max-files <n>', 'maximum changed source and test files (default 8)', parseCount)
+    .option('--min-lines <n>', `minimum changed lines in source and tests (default: doki.config, else ${DEFAULT_THRESHOLDS.minLines})`, parseCount)
+    .option('--max-lines <n>', `maximum changed lines in source and tests (default: doki.config, else ${DEFAULT_THRESHOLDS.maxLines})`, parseCount)
+    .option('--min-files <n>', `minimum changed source and test files (default: doki.config, else ${DEFAULT_THRESHOLDS.minFiles})`, parseCount)
+    .option('--max-files <n>', `maximum changed source and test files (default: doki.config, else ${DEFAULT_THRESHOLDS.maxFiles})`, parseCount)
     .option('--verify', 'run the fail-to-pass check on each candidate (needs a test command)')
     .option('--test-command <cmd>', 'shell command that runs the tests; {files} expands to the test files (default: doki.config)')
     .option('--setup <cmd>', 'shell command run in each worktree before testing (default: doki.config)')
@@ -47,14 +55,20 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
     .option('--all', 'also list excluded commits and why')
     .option('--json', 'print the full result as JSON')
     .action(async (opts: MineFlags) => {
-      const thresholds: Partial<MineThresholds> = {};
-      if (opts.minLines !== undefined) thresholds.minLines = opts.minLines;
-      if (opts.maxLines !== undefined) thresholds.maxLines = opts.maxLines;
-      if (opts.minFiles !== undefined) thresholds.minFiles = opts.minFiles;
-      if (opts.maxFiles !== undefined) thresholds.maxFiles = opts.maxFiles;
-
       const doki = createDoki({ repo: opts.repo, adapters });
       const project = (await doki.projectConfig())?.config;
+      // Flags override doki.config, which overrides the built-in defaults.
+      const rules = project?.mine ?? {};
+      const thresholds: Partial<MineThresholds> = {};
+      const minLines = opts.minLines ?? rules.minLines;
+      const maxLines = opts.maxLines ?? rules.maxLines;
+      const minFiles = opts.minFiles ?? rules.minFiles;
+      const maxFiles = opts.maxFiles ?? rules.maxFiles;
+      if (minLines !== undefined) thresholds.minLines = minLines;
+      if (maxLines !== undefined) thresholds.maxLines = maxLines;
+      if (minFiles !== undefined) thresholds.minFiles = minFiles;
+      if (maxFiles !== undefined) thresholds.maxFiles = maxFiles;
+      const since = opts.since ?? rules.since ?? '6m';
       const testCommand = opts.testCommand ?? project?.testCommand;
       const setupCommand = opts.setup ?? project?.setupCommand;
       const timeoutSeconds = opts.timeout ?? (project?.timeouts?.test !== undefined ? project.timeouts.test * 60 : 600);
@@ -62,7 +76,7 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
         program.error('error: --verify needs --test-command or testCommand in doki.config.ts', { exitCode: 2 });
       }
       const result = await doki.mine({
-        since: opts.since,
+        since,
         ...(opts.until ? { until: opts.until } : {}),
         thresholds,
         ...(project?.testSupport ? { testSupport: project.testSupport } : {}),
@@ -88,7 +102,7 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
       }
 
       const excluded = result.candidates.filter((c) => c.excluded.length > 0);
-      io.out(`Scanned ${result.scanned} commits since ${opts.since}: ${kept.length} candidates, ${excluded.length} excluded`);
+      io.out(`Scanned ${result.scanned} commits since ${since}: ${kept.length} candidates, ${excluded.length} excluded`);
       if (kept.length > 0) {
         io.out('');
         io.out('Candidates:');
@@ -110,6 +124,11 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
         } else {
           io.out('Run with --all to list them.');
         }
+        const hint = sizeHint(result.candidates, kept.length);
+        if (hint) {
+          io.out('');
+          io.out(hint);
+        }
       }
 
       if (verification) {
@@ -123,6 +142,21 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
         }
       }
     });
+}
+
+/**
+ * A hint to raise the size limits when more commits were left out only for their size than were kept,
+ * as in histories of squash-merged pull requests.
+ */
+export function sizeHint(candidates: readonly Candidate[], kept: number): string | undefined {
+  const big = oversizedOnly(candidates);
+  if (!big || big.count < 3 || big.count <= kept) return undefined;
+  const range = (r: { min: number; max: number }) => (r.min === r.max ? `${r.min}` : `${r.min}-${r.max}`);
+  return [
+    `Hint: ${big.count} commits were left out only for their size (${range(big.lines)} lines, ${range(big.files)} files).`,
+    'Histories of squash-merged pull requests tend to have large commits. To include them, raise',
+    '--max-lines / --max-files, or set mine.maxLines / mine.maxFiles in doki.config.',
+  ].join('\n');
 }
 
 const TAIL_LINES = 5;

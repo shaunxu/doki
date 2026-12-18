@@ -192,6 +192,7 @@ export default {
   timeouts: { agent: 30, test: 10, setup: 15 },   // 分钟
   agents: [{ id: "claude-code", adapter: "claude-code", model: "..." }],
   regress: { maxPassRateDrop: 0.05, maxCostRatio: 1.2, maxRegressedTasks: 2 },   // doki regress 的达标规则
+  mine: { since: "6m", minLines: 10, maxLines: 300, minFiles: 1, maxFiles: 8 }, // doki mine 的筛选范围（默认值）
 };
 ```
 
@@ -205,7 +206,7 @@ export default {
 | 命令 | 作用 |
 |---|---|
 | `doki init` | 生成 `doki.config.ts`，更新 `.gitignore` |
-| `doki mine --since 6m` | 筛选候选题，只读 git |
+| `doki mine --since 6m` | 筛选候选题，只读 git；时间范围和规模上下限可用参数或 `doki.config` 的 `mine` 设置；仅因规模过大被排除的提交多于入选数时，提示放宽上限 |
 | `doki mine --verify [--test-command "<cmd>"]` | 筛选后做 fail-to-pass 验证（测试命令默认取自 `doki.config`），通过的写入 `.doki/candidates.json`；被淘汰的候选显示失败命令输出的最后几行和完整日志路径（`.doki/verify/<commit>/`） |
 | `doki suite draft --size 20` | 分层挑选，生成 `.doki/draft.json`；已有草稿时拒绝，`--replace` 显式覆盖 |
 | `doki suite add --commit <sha> ...` | 手工录入一道题到草稿 |

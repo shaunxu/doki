@@ -87,6 +87,8 @@ export function renderConfigTemplate(guess: Guess, agents: readonly ProjectAgent
     '  repeat: 3,',
     '  // Time limits in minutes.',
     '  timeouts: { agent: 30, test: 10, setup: 15 },',
+    '  // Which commits doki mine keeps (defaults shown); sizes count lines and files in source and tests.',
+    '  // mine: { since: "6m", minLines: 10, maxLines: 300, minFiles: 1, maxFiles: 8 },',
     '  // Agent configs to compare: doki run --suite <name> --config <id>.',
     '  // Fields: id, adapter, model, params (host-specific options).',
     '  agents: [',
