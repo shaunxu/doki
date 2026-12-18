@@ -3,7 +3,7 @@ import { openLedger } from '../ledger/ledger.ts';
 import { inspectCommit, type Candidate } from '../mine/mine.ts';
 import type { VerifyResult } from '../verify/verify.ts';
 import { draftSuite, manualEntry, nextSuiteVersion, reviewDraft, type Draft, type DraftEntry, type DraftReview } from './draft.ts';
-import { extractInterface } from './interface.ts';
+import { tryExtractInterface } from './interface.ts';
 import { LEAK_WARNINGS } from './prompt.ts';
 import { loadCandidates, loadDraft, saveCandidates, saveDraft } from './store.ts';
 import type { StratifyOptions } from './stratify.ts';
@@ -39,7 +39,7 @@ export async function createDraft(
     ...options,
     createdAt: options.createdAt ?? new Date().toISOString(),
     interfaceOf: (c) =>
-      extractInterface(repo, {
+      tryExtractInterface(repo, {
         commit: c.commit,
         parent: c.parent!,
         sourceFiles: c.files.filter((f) => f.kind === 'source').map((f) => f.path),
@@ -78,7 +78,7 @@ export async function addManualTask(repo: string, input: ManualTaskInput): Promi
     difficulty: input.difficulty ?? info.difficulty,
     ...(input.module ? { module: input.module } : {}),
     ...(input.id ? { id: input.id } : {}),
-    interface: await extractInterface(repo, {
+    interface: await tryExtractInterface(repo, {
       commit: info.commit,
       parent: info.parent,
       sourceFiles: info.files.filter((f) => f.kind === 'source').map((f) => f.path),

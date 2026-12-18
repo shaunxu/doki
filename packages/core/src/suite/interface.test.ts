@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTempRepo, type TempRepo } from '@doki/testkit';
-import { addedLines, declarationsIn, extractInterface, selectInterface } from './interface.ts';
+import { addedLines, declarationsIn, extractInterface, selectInterface, tryExtractInterface } from './interface.ts';
 
 const texts = (path: string, content: string) => declarationsIn(path, content).map((d) => [d.name, d.text]);
 
@@ -120,6 +120,12 @@ describe('selectInterface', () => {
 describe('extractInterface', () => {
   let repo: TempRepo | undefined;
   afterEach(() => repo?.cleanup());
+
+  it('yields no interface instead of failing when git cannot be read', async () => {
+    const source = { commit: 'abc1234', parent: 'abc1233', sourceFiles: ['src/a.ts'], testFiles: ['src/a.test.ts'] };
+    await expect(extractInterface('/nonexistent/doki-repo', source)).rejects.toThrow();
+    expect(await tryExtractInterface('/nonexistent/doki-repo', source)).toEqual([]);
+  });
 
   it('reads the interface the tests of a commit rely on from git', async () => {
     repo = await createTempRepo([

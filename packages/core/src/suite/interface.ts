@@ -316,3 +316,12 @@ export async function extractInterface(repo: string, source: InterfaceSource): P
   );
   return selectInterface(changes, testText);
 }
+
+/** Like `extractInterface`, but an interface is only a hint: any failure to read it yields none instead of failing the draft. */
+export async function tryExtractInterface(repo: string, source: InterfaceSource): Promise<TaskInterface[]> {
+  try {
+    return await extractInterface(repo, source);
+  } catch {
+    return [];
+  }
+}
