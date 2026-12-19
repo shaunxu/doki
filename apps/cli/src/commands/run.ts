@@ -98,7 +98,7 @@ export function registerRun(program: Command, { io, adapters, sandboxes }: CliCo
     .option('--regression <cmd>', "command running the project's existing tests after the agent (default: doki.config)")
     .option('--no-reference-check', 'skip checking that each reference solution still passes here')
     .option('--keep-worktrees', 'keep each run\'s worktree in .doki/runs/<id>/worktree')
-    .option('--sandbox <name>', 'where agents run: auto, a sandbox name (see doki doctor) or none (default: doki.config, else none)')
+    .option('--sandbox <name>', 'where agents run: auto, a sandbox name (see doki doctor) or none (default: doki.config, else auto)')
     .action(async (opts: RunFlags) => {
       if (opts.model && !opts.adapter) program.error('error: --model needs --adapter to define the config', { exitCode: 2 });
       const { name, version } = parseSuiteRef(opts.suite);

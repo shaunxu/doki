@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentAdapter } from '@doki/schema';
 import { openLedger, type Sandbox } from '@doki/core';
-import { createTempRepo, fakeAdapter, type TempRepo } from '@doki/testkit';
+import { createTempRepo, fakeAdapter, passThroughSandbox, type TempRepo } from '@doki/testkit';
 import { run } from '../program.ts';
 import { parseSuiteRef } from './run.ts';
 
@@ -30,7 +30,7 @@ describe('doki run', () => {
       await run(['node', 'doki', ...args], {
         io: { out: (l) => out.push(l), err: (l) => err.push(l), cwd: repo!.path },
         adapters: [fixes],
-        ...(sandboxes ? { sandboxes } : {}),
+        sandboxes: sandboxes ?? [passThroughSandbox()],
       });
     } catch (e) {
       error = e;
@@ -71,7 +71,7 @@ describe('doki run', () => {
 
   it('warns when agents run without a sandbox', async () => {
     await setup();
-    const result = await doki(['run', '--suite', 'math', '--config', 'fake-a', '--adapter', 'fake', '--repeat', '1'], []);
+    const result = await doki(['run', '--suite', 'math', '--config', 'fake-a', '--adapter', 'fake', '--repeat', '1', '--sandbox', 'none']);
     expect(result.out).toContain('! agents run without a sandbox: they can read any file on this machine');
   });
 
@@ -140,6 +140,7 @@ describe('doki run', () => {
     await run(['node', 'doki', 'run', '--suite', 'math', '--config', 'peeker', '--adapter', 'peek', '--repeat', '1'], {
       io: { out: (l) => out.push(l), err: () => {}, cwd: repo!.path },
       adapters: [fixes, peeks],
+      sandboxes: [passThroughSandbox()],
     });
     expect(out.join('\n')).toContain('#1  failed (cheating)');
     expect(out.join('\n')).toContain(`cheating: read the source repository (${repo!.path}): ...looked in ${repo!.path}...`);

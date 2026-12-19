@@ -2,7 +2,7 @@ import type { AgentAdapter, AgentConfig, Run } from '@doki/schema';
 import { loadProjectConfig } from '../config/load.ts';
 import { openLedger } from '../ledger/ledger.ts';
 import { runSuite, type RunSuiteOptions } from './runner.ts';
-import { BUILTIN_SANDBOXES, NO_SANDBOX, resolveSandbox, type Sandbox } from '../sandbox/sandbox.ts';
+import { AUTO_SANDBOX, BUILTIN_SANDBOXES, resolveSandbox, type Sandbox } from '../sandbox/sandbox.ts';
 
 export interface StartRunOptions extends Omit<RunSuiteOptions, 'suite' | 'config' | 'adapter' | 'sandbox'> {
   /** `auto`, a sandbox name or `none`. Default: `doki.config`, else `DEFAULT_SANDBOX`. */
@@ -18,7 +18,7 @@ export interface StartRunOptions extends Omit<RunSuiteOptions, 'suite' | 'config
 const MINUTE = 60_000;
 
 /** The sandbox used when neither the caller nor `doki.config` names one. */
-export const DEFAULT_SANDBOX = NO_SANDBOX;
+export const DEFAULT_SANDBOX = AUTO_SANDBOX;
 
 /**
  * Resolves suite, config and adapter, then runs the suite and records every run in the ledger.

@@ -85,7 +85,7 @@ doki/
 | `judge/` | 评判：第 1 层门槛与第 3 层指标（`judgeRun` 纯函数）；重新评判已记录的 Run | 已建 |
 | `analysis/` | 成绩单（通过率、全稳定题、平均费用和耗时、按任务类型拆分）、基线、达标判定、报表数据（`collectReport`） | 已建 |
 | `events/` | 进度事件（`RunEvent`），供各界面显示实时进度 | 已建 |
-| `sandbox/` | 隔离器框架：接口、选择（`resolveSandbox`）、私有 home、环境变量白名单、工具链路径；见“隔离器” | 已建（具体实现计划中） |
+| `sandbox/` | 隔离器：接口、选择（`resolveSandbox`）、私有 home、环境变量白名单、工具链路径，以及 bubblewrap 实现；见“隔离器” | 已建（seatbelt、Docker 计划中） |
 
 ### 账本
 
@@ -193,14 +193,23 @@ doki/
 | `workdir(checkout)` | 工作副本在隔离环境中的路径，Agent 在这里启动 |
 | `wrap(command, spec)` | 把适配器给出的命令包装成在隔离环境中执行的命令，返回命令、参数、工作目录和完整的环境变量。和适配器一样只描述命令，不自己启动进程 |
 
-- **选择**：`doki run --sandbox <name>` > `doki.config` 的 `sandbox` > 默认值（`DEFAULT_SANDBOX`，目前是 `none`）。`auto` 按平台选本机可用的轻量实现。指定的隔离器不可用时，在开始任何 Run 之前报错，提示如何安装或改用 `--sandbox none`；**不会自动退回到不隔离**。`none` 保持原来的方式（Agent 直接在本机运行），CLI 每次运行都打印警告。
+- **选择**：`doki run --sandbox <name>` > `doki.config` 的 `sandbox` > 默认值（`DEFAULT_SANDBOX`，即 `auto`）。`auto` 按平台选本机可用的轻量实现。指定的隔离器不可用时，在开始任何 Run 之前报错，提示如何安装或改用 `--sandbox none`；**不会自动退回到不隔离**。`none` 保持原来的方式（Agent 直接在本机运行），CLI 每次运行都打印警告。
 - **私有 home**：每次 Run 新建一个临时目录作为 Agent 的 home（`preparePrivateHome`），只复制适配器声明的文件（`AgentAdapter.sandbox.homeFiles`），Run 结束后删除。文件是复制而不是挂载，Agent 改不到本机的原文件。声明可以要求过滤：JSON 文件只保留指定的顶层字段（`keepKeys`，如 `~/.claude.json` 里记着本机所有项目的路径）；SQLite 数据库只保留指定表的数据（`keepTables`，用 `VACUUM INTO` 取得包含 WAL 的一致快照，其他表清空）。`writeBack` 的整文件在 Run 结束后，如果宿主改过（如刷新了登录令牌）而本机原文件没变，就写回本机，避免令牌轮换后本机登录失效。
 - **环境变量**（`sandboxEnvironment`）：只传基础变量（`PATH`、语言区域、终端、代理、证书、`COREPACK_HOME` 等，见 `BASE_SANDBOX_ENV`）和适配器声明的变量（`AgentAdapter.sandbox.env`，支持 `*` 通配），再去掉含源仓库路径的值；`GH_TOKEN`、云服务密钥等其他变量都不带入。`HOME` 仍是用户原来的 home 路径（隔离器把私有 home 放在这个路径上），宿主按原路径就能找到复制进来的登录文件。
 - **工具链**（`toolchainPaths`）：隔离器需要以只读方式暴露的路径：`PATH` 上存在的目录、宿主可执行文件解析符号链接后的真实路径、doki 所用 node 的安装目录、corepack 下载的包管理器。home 目录本身及其上级目录（如 PATH 中有 `~`，或 node 直接装在 `~/bin`）一律去掉，否则整个 home 都会暴露给 Agent。
 - **范围**：只有 Agent 进程进入隔离器；安装命令和测试命令仍在本机执行（它们在 Agent 结束后运行，Agent 看不到输出）。准备隔离环境失败时，这次 Run 记为 `error`。
 - **测试**：runner 测试用一个“录制”隔离器（直接执行命令，但把 `HOME` 换成私有 home），检查私有 home 只含声明并过滤过的文件、未声明的环境变量不会带入、Run 结束后私有 home 已删除。
 
-目前还没有内置的隔离器实现：bubblewrap（Linux，#51）、seatbelt（macOS，#52）、Docker（#46）各自一个 Issue。
+内置的隔离器（`BUILTIN_SANDBOXES`，`auto` 按此顺序尝试）：
+
+**bwrap**（Linux，`auto` 的默认选择）：用 bubblewrap（Flatpak 使用的隔离工具，不需要后台服务、镜像或 root）。`bwrapArgs` 生成的参数：
+- `--unshare-all --share-net`：新的命名空间，看不到其他进程（PID 命名空间），保留网络供模型调用；`--die-with-parent`，doki 被杀或超时杀掉 bwrap 时 Agent 一起结束；`--new-session`。
+- 文件系统只有这些：只读的系统目录（`/usr`、`/bin`、`/lib*`、`/etc`，以及 systemd 主机上 DNS 需要的 `/run/systemd/resolve`）、`/proc`、`/dev`、空的 `/tmp`（tmpfs，每次 Run 独立）、放在用户 home 路径上的私有 home、只读的工具链路径（挂在私有 home 之后，所以 `~/.nvm` 这类 home 下的工具链能叠加上去）、挂到 `/work`（`BWRAP_WORKDIR`）的工作副本，Agent 从 `/work` 启动。本机的 `/tmp/doki-run-…` 路径不会出现在 Agent 眼里。
+- `check()`：没有 `bwrap` 时提示安装；能找到但建不了命名空间时（如 Ubuntu 用 AppArmor 限制非特权 user namespace）给出原因和处理办法。
+- 测试：`bwrapArgs` 的单元测试；集成测试在 bwrap 可用时运行（CI 安装 bubblewrap 并要求必须通过），让 fakeAdapter 在隔离器中尝试读取源仓库、未声明的 `gh` 凭证、`/tmp` 下其他 Run 留下的文件，并统计可见进程，同时确认声明的登录文件可读、改动代码后验收测试正常通过。
+- CLI 和其他与隔离无关的测试用 testkit 的 `passThroughSandbox()`（直接执行，`auto` 在任何平台都会选它），不依赖本机是否装了 bubblewrap。
+
+seatbelt（macOS，#52）和 Docker（#46）各自一个 Issue。
 
 ### 项目配置
 
@@ -214,7 +223,7 @@ export default {
   buildCommand: "pnpm build",             // 可选：构建失败判为失败
   regressionCommand: "pnpm test",         // 可选：项目原有测试被改坏判为失败
   repeat: 3,                              // doki run 每题的次数
-  sandbox: "auto",                        // Agent 在哪个隔离器中运行：auto、隔离器名称或 none（默认 none）
+  sandbox: "auto",                        // Agent 在哪个隔离器中运行：auto（默认）、隔离器名称或 none
   timeouts: { agent: 30, test: 10, setup: 15 },   // 分钟
   agents: [{ id: "claude-code", adapter: "claude-code", model: "..." }],
   regress: { maxPassRateDrop: 0.05, maxCostRatio: 1.2, maxRegressedTasks: 2 },   // doki regress 的达标规则

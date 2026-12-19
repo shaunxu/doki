@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentAdapter } from '@doki/schema';
-import { createTempRepo, fakeAdapter, type TempRepo } from '@doki/testkit';
+import { createTempRepo, fakeAdapter, type TempRepo, passThroughSandbox } from '@doki/testkit';
 import { run } from '../program.ts';
 
 const addV1 = 'module.exports = (a, b) => a - b;\n';
@@ -25,7 +25,7 @@ describe('doki baseline and regress', () => {
     const out: string[] = [];
     let error: unknown;
     try {
-      await run(['node', 'doki', ...args], { io: { out: (l) => out.push(l), err: () => {}, cwd: repo!.path }, adapters: [adapter] });
+      await run(['node', 'doki', ...args], { io: { out: (l) => out.push(l), err: () => {}, cwd: repo!.path }, adapters: [adapter], sandboxes: [passThroughSandbox()] });
     } catch (e) {
       error = e;
     }
