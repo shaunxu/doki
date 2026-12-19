@@ -50,6 +50,7 @@ pnpm monorepo，Node 24，TypeScript，ESM。
 - 需要 git 仓库时用 `createTempRepo([...commits])` 现场生成，测试结束后清理。不提交嵌套的 `.git` 样例。
 - 单元测试和集成测试放在 `src/**/*.test.ts`，与被测代码相邻；端到端测试放在 `apps/*/test/*.e2e.test.ts`。
 - 依赖本机真实宿主的测试用 `it.runIf(process.env.DOKI_TEST_AGENTS)` 标记，默认跳过。
+- 隔离器的集成测试在本机能用该隔离器时运行（CI 中必须运行）；其他需要跑 Agent 的测试注入 `@doki/testkit` 的 `passThroughSandbox()`，不依赖本机装了哪个隔离器。
 - 界面层通过依赖注入测试，例如 CLI 的 `run(argv, { io, adapters })`。
 - 新功能和修复都要带测试。
 

@@ -11,3 +11,4 @@ export { BASE_SANDBOX_ENV, matchesPattern, sandboxEnvironment } from './env.ts';
 export { preparePrivateHome } from './home.ts';
 export type { PrivateHome } from './home.ts';
 export { findExecutable, toolchainPaths } from './toolchain.ts';
+export { BWRAP_WORKDIR, bwrapArgs, bwrapSandbox } from './bwrap.ts';

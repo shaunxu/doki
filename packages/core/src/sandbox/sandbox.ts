@@ -1,3 +1,5 @@
+import { bwrapSandbox } from './bwrap.ts';
+
 /**
  * Sandboxes keep the agent away from the rest of the machine: the source repository, credentials,
  * other programs' history and files other runs left behind. Like adapters, a sandbox only describes
@@ -56,8 +58,8 @@ export const noSandbox: Sandbox = {
   wrap: (command, spec) => ({ command: command.command, args: [...command.args], cwd: spec.checkout, env: { ...spec.env } }),
 };
 
-/** The sandboxes built into doki. */
-export const BUILTIN_SANDBOXES: readonly Sandbox[] = [];
+/** The sandboxes built into doki, in the order `auto` tries them. */
+export const BUILTIN_SANDBOXES: readonly Sandbox[] = [bwrapSandbox];
 
 export interface SandboxStatus {
   kind: string;
