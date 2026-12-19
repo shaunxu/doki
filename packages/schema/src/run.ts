@@ -83,6 +83,8 @@ export interface RunEnvironment {
   node: string;
   /** e.g. "linux-x64". */
   platform: string;
+  /** The sandbox the agent ran in, e.g. "bwrap", or "none". Absent on runs recorded before sandboxes existed. */
+  sandbox?: string;
 }
 
 /** The Nth attempt of one Task under one Config. */
@@ -191,6 +193,7 @@ export const validateRun = validator<Run>(
       hostVersion: optional(string({ nonEmpty: true })),
       node: string({ nonEmpty: true }),
       platform: string({ nonEmpty: true }),
+      sandbox: optional(string({ nonEmpty: true })),
     }),
   }),
 );

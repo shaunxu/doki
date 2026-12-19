@@ -19,6 +19,7 @@ interface RunFlags {
   build?: string;
   regression?: string;
   referenceCheck: boolean;
+  sandbox?: string;
 }
 
 /** `name` or `name@v3`. */
@@ -27,9 +28,16 @@ export function parseSuiteRef(ref: string): { name: string; version?: number } {
   return match ? { name: match[1]!, version: Number(match[2]) } : { name: ref };
 }
 
+export const NO_SANDBOX_WARNING =
+  '! agents run without a sandbox: they can read any file on this machine, including the source repository and your credentials (see --sandbox)';
+
 function reporter(io: CliIO): (event: RunEvent) => void {
   return (event) => {
-    if (event.type === 'suite-start') io.out(`Running ${event.suite} with ${event.configId}: ${event.total} runs`);
+    if (event.type === 'suite-start') {
+      io.out(`Running ${event.suite} with ${event.configId}: ${event.total} runs`);
+      if (event.sandbox === 'none') io.out(NO_SANDBOX_WARNING);
+      else io.out(`Agents run in the ${event.sandbox} sandbox`);
+    }
     else if (event.type === 'reference-start') io.err(`checking the reference solution of ${event.taskId}`);
     else if (event.type === 'reference-end' && !event.reference.acceptance) {
       io.out(`! ${event.taskId}: the reference solution fails its tests here; its runs are skipped and not scored`);
@@ -72,7 +80,7 @@ export function summarize(total: number, verdicts: readonly Verdict[]): string {
   return `${total} runs: ${count('passed')} passed, ${count('failed')} failed${voids}${rate}`;
 }
 
-export function registerRun(program: Command, { io, adapters }: CliContext): void {
+export function registerRun(program: Command, { io, adapters, sandboxes }: CliContext): void {
   program
     .command('run')
     .description('Run every task of a suite with one agent config and record the results')
@@ -90,6 +98,7 @@ export function registerRun(program: Command, { io, adapters }: CliContext): voi
     .option('--regression <cmd>', "command running the project's existing tests after the agent (default: doki.config)")
     .option('--no-reference-check', 'skip checking that each reference solution still passes here')
     .option('--keep-worktrees', 'keep each run\'s worktree in .doki/runs/<id>/worktree')
+    .option('--sandbox <name>', 'where agents run: auto, a sandbox name (see doki doctor) or none (default: doki.config, else none)')
     .action(async (opts: RunFlags) => {
       if (opts.model && !opts.adapter) program.error('error: --model needs --adapter to define the config', { exitCode: 2 });
       const { name, version } = parseSuiteRef(opts.suite);
@@ -99,7 +108,7 @@ export function registerRun(program: Command, { io, adapters }: CliContext): voi
       const report = reporter(io);
       const verdicts: Verdict[] = [];
       try {
-        const runs = await createDoki({ repo: opts.repo, adapters }).run({
+        const runs = await createDoki({ repo: opts.repo, adapters, ...(sandboxes ? { sandboxes } : {}) }).run({
           suite: name,
           ...(version !== undefined ? { suiteVersion: version } : {}),
           configId: opts.config,
@@ -113,6 +122,7 @@ export function registerRun(program: Command, { io, adapters }: CliContext): voi
           ...(opts.build ? { buildCommand: opts.build } : {}),
           ...(opts.regression ? { regressionCommand: opts.regression } : {}),
           checkReference: opts.referenceCheck,
+          ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
           signal: controller.signal,
           onEvent: (event) => {
             if (event.type === 'run-end') verdicts.push(event.verdict);

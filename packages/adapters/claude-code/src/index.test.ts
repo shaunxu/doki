@@ -76,3 +76,16 @@ describe('claudeCodeAdapter.parseVersion', () => {
     expect(claudeCodeAdapter.parseVersion?.('nothing')).toBeUndefined();
   });
 });
+
+describe('claudeCodeAdapter.sandbox', () => {
+  it('takes the login into a sandbox but not the list of projects on this machine', () => {
+    const files = claudeCodeAdapter.sandbox?.homeFiles ?? [];
+    expect(files.find((f) => f.path === '.claude/.credentials.json')).toEqual({ path: '.claude/.credentials.json', writeBack: true });
+    const state = files.find((f) => f.path === '.claude.json');
+    expect(state?.keepKeys).toContain('oauthAccount');
+    expect(state?.keepKeys).not.toContain('projects');
+    expect(state?.keepKeys).not.toContain('githubRepoPaths');
+    expect(files.some((f) => f.path.includes('projects') || f.path.includes('history'))).toBe(false);
+    expect(claudeCodeAdapter.sandbox?.env).toContain('ANTHROPIC_*');
+  });
+});

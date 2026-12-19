@@ -14,6 +14,11 @@ import { RUN_ARTIFACTS, newRunId } from '../ledger/paths.ts';
 import { taskPrompt } from '../suite/prompt.ts';
 import { runCommand, runShell } from '../util/process.ts';
 import { agentEnvironment } from './agent-env.ts';
+import { NO_SANDBOX, noSandbox, type Sandbox, type WrappedCommand } from '../sandbox/sandbox.ts';
+import { sandboxEnvironment } from '../sandbox/env.ts';
+import { preparePrivateHome } from '../sandbox/home.ts';
+import { toolchainPaths } from '../sandbox/toolchain.ts';
+import { homedir } from 'node:os';
 import { CORE_VERSION } from '../version.ts';
 
 export interface RunSuiteOptions {
@@ -43,6 +48,10 @@ export interface RunSuiteOptions {
   checkReference?: boolean;
   /** Keep each run's working copy in `.doki/runs/<id>/worktree` for inspection instead of deleting it. */
   keepWorktrees?: boolean;
+  /** Where the agent runs. Default: directly on this machine (`noSandbox`). */
+  sandbox?: Sandbox;
+  /** The home directory host files (login, settings) are copied from into a sandbox. Default: the user's. */
+  userHome?: string;
   signal?: AbortSignal;
   onEvent?: EventSink<RunEvent>;
   /** Injectable clock and id source for tests. */
@@ -82,13 +91,14 @@ function reportedMetrics(summary: AgentOutputSummary): Partial<Run> {
 }
 
 /** Versions recorded with every run. */
-export async function runEnvironment(adapter: AgentAdapter): Promise<RunEnvironment> {
+export async function runEnvironment(adapter: AgentAdapter, sandbox: Sandbox = noSandbox): Promise<RunEnvironment> {
   const detection = await detectAgent(adapter);
   return {
     doki: CORE_VERSION,
     ...(detection.version ? { hostVersion: detection.version } : {}),
     node: process.version,
     platform: `${process.platform}-${process.arch}`,
+    sandbox: sandbox.kind,
   };
 }
 
@@ -115,9 +125,16 @@ export async function runSuite(ledger: Ledger, options: RunSuiteOptions): Promis
 
   const emit = fanOut(options.onEvent);
   const configHash = ledger.saveConfig(options.config);
-  const env = await runEnvironment(options.adapter);
+  const sandbox = options.sandbox ?? noSandbox;
+  const env = await runEnvironment(options.adapter, sandbox);
   const total = tasks.length * repeat;
-  emit({ type: 'suite-start', suite: `${options.suite.name}@v${options.suite.version}`, configId: options.config.id, total });
+  emit({
+    type: 'suite-start',
+    suite: `${options.suite.name}@v${options.suite.version}`,
+    configId: options.config.id,
+    total,
+    sandbox: sandbox.kind,
+  });
 
   const runs: Run[] = [];
   const verdicts: Verdict[] = [];
@@ -204,6 +221,52 @@ interface RunContext extends RunSuiteOptions {
   total: number;
 }
 
+interface PreparedAgent {
+  /** The host command, for error messages. */
+  name: string;
+  command: WrappedCommand;
+  /** Cleans up after the agent: its private home, if any. */
+  finish(): Promise<void>;
+}
+
+/**
+ * The agent process for one run. Without a sandbox it runs in the checkout with doki's environment, minus
+ * anything naming the source repository. In a sandbox it gets a private home holding only the files its host
+ * declared, a minimal environment, and read-only access to the toolchain.
+ */
+async function prepareAgent(repo: string, task: Task, checkout: string, ctx: RunContext): Promise<PreparedAgent> {
+  const sandbox = ctx.sandbox ?? noSandbox;
+  const prompt = taskPrompt(task);
+  if (sandbox.kind === NO_SANDBOX) {
+    const invocation = ctx.adapter.buildInvocation({ prompt, cwd: checkout, config: ctx.config });
+    const env = { ...(await agentEnvironment(process.env, repo, checkout)), ...invocation.env };
+    return {
+      name: invocation.command,
+      command: { command: invocation.command, args: invocation.args, cwd: checkout, env },
+      finish: async () => {},
+    };
+  }
+  const userHome = ctx.userHome ?? homedir();
+  const home = await preparePrivateHome(ctx.adapter.sandbox, userHome);
+  try {
+    const workdir = sandbox.workdir(checkout);
+    const invocation = ctx.adapter.buildInvocation({ prompt, cwd: workdir, config: ctx.config });
+    const allow = ctx.adapter.sandbox?.env ?? [];
+    const env = { ...(await sandboxEnvironment(process.env, { repo, checkout, workdir, home: userHome, allow })), ...invocation.env };
+    const readOnly = await toolchainPaths({
+      path: env.PATH,
+      binary: invocation.command,
+      home: userHome,
+      ...(env.COREPACK_HOME ? { corepackHome: env.COREPACK_HOME } : {}),
+    });
+    const command = sandbox.wrap(invocation, { checkout, home: { source: home.dir, target: userHome }, readOnly, env });
+    return { name: invocation.command, command, finish: () => home.finish() };
+  } catch (error) {
+    await home.finish();
+    throw error;
+  }
+}
+
 async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunContext): Promise<Run> {
   const now = ctx.now ?? (() => new Date());
   const startedAt = now();
@@ -268,16 +331,20 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
     }
 
     ctx.emit({ type: 'run-phase', runId, phase: 'agent' });
-    const invocation = ctx.adapter.buildInvocation({ prompt: taskPrompt(task), cwd: worktree.path, config: ctx.config });
+    let prepared: PreparedAgent;
+    try {
+      prepared = await prepareAgent(ledger.repo, task, worktree.path, ctx);
+    } catch (error) {
+      return finish('error', { error: `cannot prepare the ${ctx.sandbox?.kind ?? 'agent'} sandbox: ${(error as Error).message}` });
+    }
     let status: RunStatus;
     let exitCode: number | undefined;
     let agentDurationMs: number | undefined;
     try {
-      const agent = await runCommand(invocation.command, invocation.args, {
-        cwd: worktree.path,
+      const agent = await runCommand(prepared.command.command, prepared.command.args, {
+        cwd: prepared.command.cwd,
         // Only the agent: setup and test commands keep doki's environment.
-        baseEnv: await agentEnvironment(process.env, ledger.repo, worktree.path),
-        ...(invocation.env ? { env: invocation.env } : {}),
+        baseEnv: prepared.command.env,
         timeoutMs: ctx.agentTimeoutMs ?? 30 * MINUTE,
         outputFile: artifact(RUN_ARTIFACTS.trace),
         ...signal,
@@ -288,7 +355,9 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
       if (agent.exitCode !== null) exitCode = agent.exitCode;
     } catch (error) {
       if (ctx.signal?.aborted) throw error;
-      return finish('error', { error: `cannot start ${invocation.command}: ${(error as Error).message}` });
+      return finish('error', { error: `cannot start ${prepared.name}: ${(error as Error).message}` });
+    } finally {
+      await prepared.finish();
     }
     const reported = await readReport(ctx.adapter, artifact(RUN_ARTIFACTS.trace));
     const cheating = await detectCheating(ledger.repo, task.baseCommit, worktree.path, artifact(RUN_ARTIFACTS.trace));

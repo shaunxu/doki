@@ -53,6 +53,8 @@ export interface ProjectConfig {
   agents?: ProjectAgent[];
   regress?: RegressRules;
   mine?: MineRules;
+  /** Sandbox for the agent: `auto` (the lightweight one for this platform), a sandbox name, or `none`. */
+  sandbox?: string;
 }
 
 const minutes = () => integer(1);
@@ -65,6 +67,7 @@ export const validateProjectConfig = validator<ProjectConfig>(
     buildCommand: optional(string({ nonEmpty: true })),
     regressionCommand: optional(string({ nonEmpty: true })),
     repeat: optional(integer(1)),
+    sandbox: optional(string({ nonEmpty: true })),
     timeouts: optional(object<ProjectTimeouts>({ agent: optional(minutes()), test: optional(minutes()), setup: optional(minutes()) })),
     regress: optional(
       object<RegressRules>({

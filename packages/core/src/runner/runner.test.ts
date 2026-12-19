@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
-import { delimiter, join } from 'node:path';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentAdapter, AgentConfig, Suite, Task } from '@doki/schema';
 import { createTempRepo, fakeAdapter, type TempRepo } from '@doki/testkit';
@@ -8,6 +9,7 @@ import type { RunEvent } from '../events/events.ts';
 import { openLedger, type Ledger } from '../ledger/ledger.ts';
 import { judgeStoredRuns } from '../judge/service.ts';
 import { runSuite } from './runner.ts';
+import type { Sandbox, SandboxSpec } from '../sandbox/sandbox.ts';
 
 const addV1 = 'module.exports = (a, b) => a - b;\n';
 const addV2 = 'module.exports = (a, b) => a + b;\n';
@@ -169,6 +171,77 @@ describe('runSuite', () => {
       for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
       Object.assign(process.env, saved);
     }
+  });
+
+  it('runs the agent in a sandbox with a private home holding only what its host declared', async () => {
+    const { suite, ledger: l } = await setup();
+    const userHome = await mkdtemp(join(tmpdir(), 'doki-userhome-'));
+    await mkdir(join(userHome, '.host'), { recursive: true });
+    await writeFile(join(userHome, '.host', 'login.json'), '{"token":"t"}');
+    await writeFile(join(userHome, '.host.json'), JSON.stringify({ account: 'me', projects: { [repo!.path]: {} } }));
+    await writeFile(join(userHome, '.gitconfig'), '[user]\n');
+    const specs: SandboxSpec[] = [];
+    // Stands in for a real sandbox: runs the command directly, but with the private home as HOME.
+    const recording: Sandbox = {
+      kind: 'recording',
+      autoOn: [],
+      check: async () => ({ available: true }),
+      workdir: (checkout) => checkout,
+      wrap: (command, spec) => {
+        specs.push(spec);
+        return { command: command.command, args: [...command.args], cwd: spec.checkout, env: { ...spec.env, HOME: spec.home.source } };
+      },
+    };
+    const lists = scripted(
+      `const fs = require('node:fs'), path = require('node:path');
+       const files = fs.readdirSync(process.env.HOME, { recursive: true }).sort();
+       console.log('FILES ' + JSON.stringify(files));
+       console.log('HOSTJSON ' + fs.readFileSync(path.join(process.env.HOME, '.host.json'), 'utf8').replace(/\\s/g, ''));
+       console.log('SECRET ' + (process.env.DOKI_TEST_SECRET ?? 'absent') + ' KEY ' + (process.env.DOKI_TEST_HOST_KEY ?? 'absent'));
+       fs.writeFileSync('src/add.cjs', ${JSON.stringify(addV2)});`,
+      { sandbox: { homeFiles: [{ path: '.host/login.json' }, { path: '.host.json', keepKeys: ['account'] }], env: ['DOKI_TEST_HOST_*'] } },
+    );
+    process.env.DOKI_TEST_SECRET = 'gh-token';
+    process.env.DOKI_TEST_HOST_KEY = 'host-key';
+    const events: RunEvent[] = [];
+    try {
+      const [run] = await runSuite(l, { suite, config, adapter: lists, repeat: 1, sandbox: recording, userHome, onEvent: (e) => events.push(e) });
+      const trace = await readFile(join(l.runDir(run!.id), 'agent-output.log'), 'utf8');
+      expect(trace).toContain(`FILES ${JSON.stringify(['.host', '.host.json', join('.host', 'login.json')])}`);
+      expect(trace).toContain('HOSTJSON {"account":"me"}');
+      expect(trace).toContain('SECRET absent KEY host-key');
+      expect(run).toMatchObject({ status: 'completed', acceptance: { exitCode: 0 }, env: { sandbox: 'recording' } });
+      expect(events[0]).toMatchObject({ type: 'suite-start', sandbox: 'recording' });
+      expect(specs).toHaveLength(1);
+      expect(specs[0]!.home.target).toBe(userHome);
+      expect(specs[0]!.readOnly).toContain(dirname(dirname(await realpath(process.execPath))));
+      expect(existsSync(specs[0]!.home.source)).toBe(false);
+    } finally {
+      delete process.env.DOKI_TEST_SECRET;
+      delete process.env.DOKI_TEST_HOST_KEY;
+      await rm(userHome, { recursive: true, force: true });
+    }
+  });
+
+  it('records the run as an error when the sandbox cannot be prepared', async () => {
+    const { suite, ledger: l } = await setup();
+    const broken: Sandbox = {
+      kind: 'broken',
+      autoOn: [],
+      check: async () => ({ available: true }),
+      workdir: (checkout) => checkout,
+      wrap: () => {
+        throw new Error('no room');
+      },
+    };
+    const [run] = await runSuite(l, { suite, config, adapter: fixes, repeat: 1, sandbox: broken });
+    expect(run).toMatchObject({ status: 'error', error: 'cannot prepare the broken sandbox: no room' });
+  });
+
+  it('records that the agent ran without a sandbox', async () => {
+    const { suite, ledger: l } = await setup();
+    const [run] = await runSuite(l, { suite, config, adapter: fixes, repeat: 1 });
+    expect(run!.env.sandbox).toBe('none');
   });
 
   it('tells the agent the interface the acceptance tests use', async () => {

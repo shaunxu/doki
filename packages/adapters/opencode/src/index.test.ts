@@ -83,3 +83,13 @@ describe('openCodeAdapter.parseVersion', () => {
     expect(openCodeAdapter.parseVersion?.('opencode v2.6.3\n')).toBe('2.6.3');
   });
 });
+
+describe('openCodeAdapter.sandbox', () => {
+  it('takes provider logins into a sandbox but not past sessions', () => {
+    const db = openCodeAdapter.sandbox?.homeFiles?.find((f) => f.path === '.local/share/opencode/opencode.db');
+    expect(db?.keepTables).toContain('credential');
+    for (const history of ['session_v2', 'session_message', 'session_part', 'project', 'worktree', 'event']) {
+      expect(db?.keepTables).not.toContain(history);
+    }
+  });
+});

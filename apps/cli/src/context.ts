@@ -1,3 +1,4 @@
+import type { Sandbox } from '@doki/core';
 import type { AgentAdapter } from '@doki/schema';
 
 export interface CliIO {
@@ -12,4 +13,6 @@ export interface CliIO {
 export interface CliContext {
   io: CliIO;
   adapters: readonly AgentAdapter[];
+  /** Sandboxes to choose from; core's built-in ones when absent. */
+  sandboxes?: readonly Sandbox[];
 }

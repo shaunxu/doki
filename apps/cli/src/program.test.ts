@@ -1,17 +1,27 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTempRepo, fakeAdapter, type TempRepo } from '@doki/testkit';
+import type { Sandbox } from '@doki/core';
 import { run } from './program.ts';
+
+const sandbox = (kind: string, autoOn: string[], available: boolean): Sandbox => ({
+  kind,
+  autoOn,
+  check: async () => (available ? { available: true } : { available: false, reason: 'not installed', hint: 'apt install it' }),
+  workdir: (checkout) => checkout,
+  wrap: (command, spec) => ({ command: command.command, args: [...command.args], cwd: spec.checkout, env: { ...spec.env } }),
+});
 
 describe('doki doctor', () => {
   let repo: TempRepo | undefined;
   afterEach(() => repo?.cleanup());
 
-  async function doctor(args: string[]) {
+  async function doctor(args: string[], sandboxes: readonly Sandbox[] = []) {
     repo = await createTempRepo([{ message: 'init', files: { 'a.txt': 'a' } }]);
     const out: string[] = [];
     await run(['node', 'doki', 'doctor', ...args], {
       io: { out: (l) => out.push(l), err: () => {}, cwd: repo.path },
       adapters: [fakeAdapter()],
+      sandboxes,
     });
     return out.join('\n');
   }
@@ -26,5 +36,14 @@ describe('doki doctor', () => {
     const text = await doctor([]);
     expect(text).toContain('git ✓');
     expect(text).toMatch(/agent {2}Fake Agent +✓/);
+    expect(text).toContain('sandbox none available yet');
+  });
+
+  it('shows which sandboxes work here and which one auto picks', async () => {
+    const text = await doctor([], [sandbox('box', [process.platform], true), sandbox('other', [], false)]);
+    expect(text).toMatch(/sandbox box +✓ {2}\(auto\)/);
+    expect(text).toMatch(/sandbox other +✗ {2}not installed: apt install it/);
+    const report = JSON.parse(await doctor(['--json'], [sandbox('box', [], true)]));
+    expect(report.sandboxes).toEqual([{ kind: 'box', autoOn: [], check: { available: true } }]);
   });
 });

@@ -4,7 +4,8 @@ export type RunPhase = 'checkout' | 'setup' | 'agent' | 'tests' | 'build' | 'reg
 
 /** Progress of `runSuite`. Surfaces render these; core never prints. */
 export type RunEvent =
-  | { type: 'suite-start'; suite: string; configId: string; total: number }
+  /** `sandbox`: where the agents run, e.g. "bwrap"; "none" when directly on this machine. */
+  | { type: 'suite-start'; suite: string; configId: string; total: number; sandbox: string }
   | { type: 'reference-start'; taskId: string }
   | { type: 'reference-end'; taskId: string; reference: ReferenceCheck }
   | { type: 'run-start'; runId: string; taskId: string; attempt: number; index: number; total: number }
