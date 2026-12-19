@@ -13,6 +13,7 @@ import type { Ledger } from '../ledger/ledger.ts';
 import { RUN_ARTIFACTS, newRunId } from '../ledger/paths.ts';
 import { taskPrompt } from '../suite/prompt.ts';
 import { runCommand, runShell } from '../util/process.ts';
+import { agentEnvironment } from './agent-env.ts';
 import { CORE_VERSION } from '../version.ts';
 
 export interface RunSuiteOptions {
@@ -274,6 +275,8 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
     try {
       const agent = await runCommand(invocation.command, invocation.args, {
         cwd: worktree.path,
+        // Only the agent: setup and test commands keep doki's environment.
+        baseEnv: await agentEnvironment(process.env, ledger.repo, worktree.path),
         ...(invocation.env ? { env: invocation.env } : {}),
         timeoutMs: ctx.agentTimeoutMs ?? 30 * MINUTE,
         outputFile: artifact(RUN_ARTIFACTS.trace),
