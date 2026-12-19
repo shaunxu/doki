@@ -1,5 +1,5 @@
 import { access, realpath } from 'node:fs/promises';
-import { dirname, delimiter, isAbsolute, join } from 'node:path';
+import { dirname, delimiter, isAbsolute, join, relative, resolve } from 'node:path';
 
 const exists = (path: string) => access(path).then(() => true, () => false);
 
@@ -34,5 +34,8 @@ export async function toolchainPaths(options: {
   paths.push(dirname(dirname(await realpath(process.execPath))));
   const corepack = options.corepackHome ?? join(options.home, '.cache', 'node', 'corepack');
   if (await exists(corepack)) paths.push(corepack);
-  return [...new Set(paths)];
+  // Never the home directory itself or anything above it: that would expose all of it to the agent.
+  const home = resolve(options.home);
+  const coversHome = (path: string) => !relative(resolve(path), home).startsWith('..');
+  return [...new Set(paths)].filter((path) => !coversHome(path));
 }

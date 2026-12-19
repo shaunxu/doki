@@ -21,6 +21,18 @@ describe('toolchain', () => {
     expect(await findExecutable('nope', path)).toBeUndefined();
   });
 
+  it('never exposes the home directory or anything above it', async () => {
+    const path = [dir, dirname(dir), '/', join(dir, 'bin')].join(delimiter);
+    const paths = await toolchainPaths({ path, binary: 'host', home: dir });
+    expect(paths).not.toContain(dir);
+    expect(paths).not.toContain(dirname(dir));
+    expect(paths).not.toContain('/');
+    expect(paths).toContain(join(dir, 'bin'));
+    // node installed straight into the home directory (~/bin/node) must not expose all of it either.
+    const nodeRoot = dirname(dirname(await realpath(process.execPath)));
+    expect(await toolchainPaths({ path: '', binary: 'host', home: nodeRoot })).not.toContain(nodeRoot);
+  });
+
   it('exposes PATH, the host binary, node and corepack downloads', async () => {
     await mkdir(join(dir, '.cache', 'node', 'corepack'), { recursive: true });
     const paths = await toolchainPaths({ path: [join(dir, 'bin'), join(dir, 'missing')].join(delimiter), binary: 'host', home: dir });

@@ -196,7 +196,7 @@ doki/
 - **选择**：`doki run --sandbox <name>` > `doki.config` 的 `sandbox` > 默认值（`DEFAULT_SANDBOX`，目前是 `none`）。`auto` 按平台选本机可用的轻量实现。指定的隔离器不可用时，在开始任何 Run 之前报错，提示如何安装或改用 `--sandbox none`；**不会自动退回到不隔离**。`none` 保持原来的方式（Agent 直接在本机运行），CLI 每次运行都打印警告。
 - **私有 home**：每次 Run 新建一个临时目录作为 Agent 的 home（`preparePrivateHome`），只复制适配器声明的文件（`AgentAdapter.sandbox.homeFiles`），Run 结束后删除。文件是复制而不是挂载，Agent 改不到本机的原文件。声明可以要求过滤：JSON 文件只保留指定的顶层字段（`keepKeys`，如 `~/.claude.json` 里记着本机所有项目的路径）；SQLite 数据库只保留指定表的数据（`keepTables`，用 `VACUUM INTO` 取得包含 WAL 的一致快照，其他表清空）。`writeBack` 的整文件在 Run 结束后，如果宿主改过（如刷新了登录令牌）而本机原文件没变，就写回本机，避免令牌轮换后本机登录失效。
 - **环境变量**（`sandboxEnvironment`）：只传基础变量（`PATH`、语言区域、终端、代理、证书、`COREPACK_HOME` 等，见 `BASE_SANDBOX_ENV`）和适配器声明的变量（`AgentAdapter.sandbox.env`，支持 `*` 通配），再去掉含源仓库路径的值；`GH_TOKEN`、云服务密钥等其他变量都不带入。`HOME` 仍是用户原来的 home 路径（隔离器把私有 home 放在这个路径上），宿主按原路径就能找到复制进来的登录文件。
-- **工具链**（`toolchainPaths`）：隔离器需要以只读方式暴露的路径：`PATH` 上存在的目录、宿主可执行文件解析符号链接后的真实路径、doki 所用 node 的安装目录、corepack 下载的包管理器。
+- **工具链**（`toolchainPaths`）：隔离器需要以只读方式暴露的路径：`PATH` 上存在的目录、宿主可执行文件解析符号链接后的真实路径、doki 所用 node 的安装目录、corepack 下载的包管理器。home 目录本身及其上级目录（如 PATH 中有 `~`，或 node 直接装在 `~/bin`）一律去掉，否则整个 home 都会暴露给 Agent。
 - **范围**：只有 Agent 进程进入隔离器；安装命令和测试命令仍在本机执行（它们在 Agent 结束后运行，Agent 看不到输出）。准备隔离环境失败时，这次 Run 记为 `error`。
 - **测试**：runner 测试用一个“录制”隔离器（直接执行命令，但把 `HOME` 换成私有 home），检查私有 home 只含声明并过滤过的文件、未声明的环境变量不会带入、Run 结束后私有 home 已删除。
 
