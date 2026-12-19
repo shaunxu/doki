@@ -107,7 +107,7 @@
 
 ### 本地 Runner
 
-- **隔离**：每次 Run 使用独立的 git worktree 或 Docker 容器，互不干扰，跑完保留完整现场
+- **隔离**：每次 Run 使用独立的工作副本，Agent 在隔离器中运行（Linux 的 bubblewrap、macOS 的 seatbelt，或 Docker），看不到本机的源仓库、凭证和其他 Run 的文件，跑完保留完整现场
 - **调用**：通过各宿主的无头模式执行，例如 `claude -p`、`opencode run`、`aider --message`；每个宿主一个适配器（adapter）
 - **凭证**：使用用户自己的订阅或 Key，工具不经手任何模型调用
 - **采集**：从宿主的 JSON 或流式输出读取 token、成本、轮次；可选 OpenTelemetry 遥测；记录执行前后的 diff 和验收命令输出

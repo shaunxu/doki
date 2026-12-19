@@ -19,6 +19,13 @@ describe('project config', () => {
     expect(validateProjectConfig({}).ok).toBe(true);
   });
 
+  it('accepts a sandbox name', () => {
+    expect(validateProjectConfig({ sandbox: 'auto' }).ok).toBe(true);
+    expect(validateProjectConfig({ sandbox: 'bwrap' }).ok).toBe(true);
+    const empty = validateProjectConfig({ sandbox: '' });
+    expect(empty.ok).toBe(false);
+  });
+
   it('accepts mine rules and rejects inverted ranges', () => {
     expect(validateProjectConfig({ mine: { since: '1y', minLines: 5, maxLines: 600, minFiles: 1, maxFiles: 12 } }).ok).toBe(true);
     const result = validateProjectConfig({ mine: { since: '', minLines: 50, maxLines: 10, minFiles: 3, maxFiles: 2, maxLines2: 1 } });

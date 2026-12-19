@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentAdapter } from '@doki/schema';
-import { openLedger } from '@doki/core';
+import { openLedger, type Sandbox } from '@doki/core';
 import { createTempRepo, fakeAdapter, type TempRepo } from '@doki/testkit';
 import { run } from '../program.ts';
 import { parseSuiteRef } from './run.ts';
@@ -22,12 +22,16 @@ describe('doki run', () => {
   let repo: TempRepo | undefined;
   afterEach(() => repo?.cleanup());
 
-  async function doki(args: string[]) {
+  async function doki(args: string[], sandboxes?: readonly Sandbox[]) {
     const out: string[] = [];
     const err: string[] = [];
     let error: unknown;
     try {
-      await run(['node', 'doki', ...args], { io: { out: (l) => out.push(l), err: (l) => err.push(l), cwd: repo!.path }, adapters: [fixes] });
+      await run(['node', 'doki', ...args], {
+        io: { out: (l) => out.push(l), err: (l) => err.push(l), cwd: repo!.path },
+        adapters: [fixes],
+        ...(sandboxes ? { sandboxes } : {}),
+      });
     } catch (e) {
       error = e;
     }
@@ -63,6 +67,36 @@ describe('doki run', () => {
     } finally {
       ledger.close();
     }
+  });
+
+  it('warns when agents run without a sandbox', async () => {
+    await setup();
+    const result = await doki(['run', '--suite', 'math', '--config', 'fake-a', '--adapter', 'fake', '--repeat', '1'], []);
+    expect(result.out).toContain('! agents run without a sandbox: they can read any file on this machine');
+  });
+
+  it('runs agents in the sandbox named by the flag or doki.config, and stops early on one that cannot work', async () => {
+    await setup();
+    const passThrough = (kind: string, available: boolean): Sandbox => ({
+      kind,
+      autoOn: [process.platform],
+      check: async () => (available ? { available: true } : { available: false, reason: 'not installed', hint: 'install it' }),
+      workdir: (checkout) => checkout,
+      wrap: (command, spec) => ({ command: command.command, args: [...command.args], cwd: spec.checkout, env: { ...spec.env } }),
+    });
+    const sandboxes = [passThrough('box', true), passThrough('missing', false)];
+    const flagged = await doki(['run', '--suite', 'math', '--config', 'fake-a', '--adapter', 'fake', '--repeat', '1', '--sandbox', 'auto'], sandboxes);
+    expect(flagged.error).toBeUndefined();
+    expect(flagged.out).toContain('Agents run in the box sandbox');
+    expect(flagged.out).toContain('1 runs: 1 passed');
+
+    writeFileSync(join(repo!.path, 'doki.config.json'), JSON.stringify({ sandbox: 'missing' }));
+    const configured = await doki(['run', '--suite', 'math', '--config', 'fake-a', '--repeat', '1'], sandboxes);
+    expect(String(configured.error)).toContain('sandbox "missing" cannot run here: not installed (install it)');
+    expect(configured.out).not.toContain('Running math');
+
+    const unknown = await doki(['run', '--suite', 'math', '--config', 'fake-a', '--repeat', '1', '--sandbox', 'nope'], sandboxes);
+    expect(String(unknown.error)).toContain('unknown sandbox "nope"; available: auto, box, missing, none');
   });
 
   it('takes the config and defaults from doki.config', async () => {

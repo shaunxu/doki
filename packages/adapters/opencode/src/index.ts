@@ -1,4 +1,4 @@
-import type { AgentAdapter, AgentOutputSummary, ConfigParamValue, TokenUsage } from '@doki/schema';
+import type { AgentAdapter, AgentOutputSummary, ConfigParamValue, SandboxNeeds, TokenUsage } from '@doki/schema';
 
 /**
  * Params understood by this adapter (`params` of an agent config):
@@ -97,6 +97,23 @@ export function parseOpenCodeOutput(output: string): AgentOutputSummary | undefi
 }
 
 /**
+ * What OpenCode needs in a sandbox. OpenCode v2 keeps provider logins in its database next to every past
+ * session, so the copy keeps the login and catalog tables and empties the rest (sessions, projects, history).
+ */
+export const OPENCODE_SANDBOX: SandboxNeeds = {
+  homeFiles: [
+    {
+      path: '.local/share/opencode/opencode.db',
+      keepTables: ['credential', 'account', 'account_state', 'control_account', 'env_secret', 'kv', 'machine', 'space', 'migration'],
+    },
+    { path: '.local/share/opencode/auth.json' },
+    { path: '.config/opencode/opencode.json' },
+    { path: '.config/opencode/opencode.jsonc' },
+  ],
+  env: ['OPENCODE_*', '*_API_KEY'],
+};
+
+/**
  * Drives OpenCode (v2) through `opencode run` with JSON events. `--standalone` runs a private server per run
  * instead of the shared background service, so parallel runs in different worktrees stay apart, and
  * `--archived` keeps Doki's sessions out of the user's session list.
@@ -122,5 +139,6 @@ export const openCodeAdapter: AgentAdapter = {
     return { command: 'opencode', args, cwd, env: { OPENCODE_CONFIG_CONTENT: NO_WEB_SEARCH_CONFIG } };
   },
   parseOutput: parseOpenCodeOutput,
+  sandbox: OPENCODE_SANDBOX,
   parseVersion: (output) => /\d+\.\d+\.\d+(?:[-+][\w.]+)?/.exec(output)?.[0],
 };

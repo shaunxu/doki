@@ -32,7 +32,7 @@ pnpm monorepo，Node 24，TypeScript，ESM。
 1. 依赖只能向下：apps → core → schema；adapters → schema。下层不能引用上层。
 2. **core 不依赖任何具体适配器**，由界面层通过 `createDoki({ adapters })` 注入。
 3. **core 不碰界面**：不用 `console`、不读输入、不调用 `process.exit`，只返回数据或发出事件。
-4. **适配器是纯函数**：只描述要执行的命令（`buildInvocation`），不自己启动进程。
+4. **适配器和隔离器只描述命令**：适配器用 `buildInvocation` 描述要执行的命令，隔离器（core 的 `sandbox/`）用 `wrap` 把它包装成在隔离环境中执行的命令，都不自己启动进程。
 5. 不提前创建空包，需要时再建；新增包时同步更新根 `tsconfig.json` 的 references 和 `docs/ARCHITECTURE.md`。
 
 ## 代码约定

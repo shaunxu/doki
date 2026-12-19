@@ -2,6 +2,7 @@ import { join, resolve } from 'node:path';
 import { VERIFY_DIR, dokiDir } from './ledger/paths.ts';
 import type { AgentAdapter } from '@doki/schema';
 import { detectAgent, type AgentDetection } from './agents/detect.ts';
+import { BUILTIN_SANDBOXES, checkSandboxes, type Sandbox, type SandboxStatus } from './sandbox/sandbox.ts';
 import { headCommit, isGitRepo } from './git/git.ts';
 import { mine, type MineOptions, type MineResult } from './mine/mine.ts';
 import { verify, type VerifyOptions, type VerifyResult, type VerifyTarget } from './verify/verify.ts';
@@ -32,6 +33,8 @@ export interface DokiOptions {
   repo: string;
   /** Agent hosts available to this instance. Surfaces decide which to pass in. */
   adapters?: readonly AgentAdapter[];
+  /** Sandboxes to choose from. Default: the built-in ones. */
+  sandboxes?: readonly Sandbox[];
 }
 
 export interface RepoInfo {
@@ -45,6 +48,8 @@ export interface Doki {
   readonly adapters: readonly AgentAdapter[];
   repoInfo(): Promise<RepoInfo>;
   detectAgents(): Promise<AgentDetection[]>;
+  /** Which sandboxes can run here, and how to fix the ones that cannot. */
+  checkSandboxes(): Promise<SandboxStatus[]>;
   /** Creates `.doki/` and `doki.config.ts` and updates `.gitignore`. Never overwrites existing files. */
   init(options?: InitOptions): Promise<InitResult>;
   /** The validated `doki.config` of the repository, or undefined if there is none. */
@@ -83,6 +88,7 @@ export interface Doki {
 export function createDoki(options: DokiOptions): Doki {
   const repo = resolve(options.repo);
   const adapters = options.adapters ?? [];
+  const sandboxes = options.sandboxes ?? BUILTIN_SANDBOXES;
   return {
     repo,
     adapters,
@@ -94,6 +100,7 @@ export function createDoki(options: DokiOptions): Doki {
     detectAgents() {
       return Promise.all(adapters.map((adapter) => detectAgent(adapter)));
     },
+    checkSandboxes: () => checkSandboxes(sandboxes),
     init: (options) => initProject(repo, options),
     projectConfig: () => loadProjectConfig(repo),
     mine(options) {
@@ -108,7 +115,7 @@ export function createDoki(options: DokiOptions): Doki {
     reviewDraft: () => reviewCurrentDraft(repo),
     saveSuite: (name, options) => saveDraftAsSuite(repo, name, options),
     listSuites: () => listSuites(repo),
-    run: (options) => startRun(repo, adapters, options),
+    run: (options) => startRun(repo, adapters, options, sandboxes),
     judge: (filter) => judgeStoredRuns(repo, filter),
     setBaseline: (options) => setBaseline(repo, options),
     regress: (options) => regress(repo, options),

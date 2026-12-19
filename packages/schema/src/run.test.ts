@@ -30,6 +30,14 @@ describe('run', () => {
     if (!off.ok) expect(off.issues.map((i) => i.path)).toEqual(['acceptance.cases.total', 'reference.acceptanceCases']);
   });
 
+  it('records the sandbox the agent ran in, optional for older runs', () => {
+    expect(validateRun({ ...run, env: { ...run.env, sandbox: 'bwrap' } }).ok).toBe(true);
+    expect(validateRun(run).ok).toBe(true);
+    const empty = validateRun({ ...run, env: { ...run.env, sandbox: '' } });
+    expect(empty.ok).toBe(false);
+    if (!empty.ok) expect(empty.issues.map((i) => i.path)).toEqual(['env.sandbox']);
+  });
+
   it('accepts signs of cheating of known kinds', () => {
     const sign = { kind: 'later-commit', match: 'abc1234', excerpt: 'git show abc1234' };
     expect(validateRun({ ...run, cheating: [sign] }).ok).toBe(true);

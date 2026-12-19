@@ -106,4 +106,27 @@ export interface AgentAdapter {
   parseOutput?(output: string): AgentOutputSummary | undefined;
   /** Extracts a clean version from `<binary> --version` output, e.g. "2.1.3" from "2.1.3 (Claude Code)". */
   parseVersion?(output: string): string | undefined;
+  /** What the host needs from the user's environment when it runs in a sandbox. */
+  readonly sandbox?: SandboxNeeds;
+}
+
+/**
+ * A file from the user's home directory that a host needs inside a sandbox (login, settings).
+ * It is copied into the run's private home, never mounted. Missing files are skipped.
+ */
+export interface HomeFile {
+  /** Relative to the home directory, e.g. ".claude/.credentials.json". */
+  path: string;
+  /** JSON object: keep only these top-level keys (the others may name local paths or hold history). */
+  keepKeys?: string[];
+  /** SQLite database: keep the rows of these tables; every other table is emptied. */
+  keepTables?: string[];
+  /** Copy the file back after the run when the host changed it (e.g. refreshed login tokens). Whole files only. */
+  writeBack?: boolean;
+}
+
+export interface SandboxNeeds {
+  homeFiles?: HomeFile[];
+  /** Environment variables passed in when set; `*` matches any run of characters, e.g. "ANTHROPIC_*". */
+  env?: string[];
 }

@@ -2,8 +2,11 @@ import type { AgentAdapter, AgentConfig, Run } from '@doki/schema';
 import { loadProjectConfig } from '../config/load.ts';
 import { openLedger } from '../ledger/ledger.ts';
 import { runSuite, type RunSuiteOptions } from './runner.ts';
+import { BUILTIN_SANDBOXES, NO_SANDBOX, resolveSandbox, type Sandbox } from '../sandbox/sandbox.ts';
 
-export interface StartRunOptions extends Omit<RunSuiteOptions, 'suite' | 'config' | 'adapter'> {
+export interface StartRunOptions extends Omit<RunSuiteOptions, 'suite' | 'config' | 'adapter' | 'sandbox'> {
+  /** `auto`, a sandbox name or `none`. Default: `doki.config`, else `DEFAULT_SANDBOX`. */
+  sandbox?: string;
   suite: string;
   /** Latest version when omitted. */
   suiteVersion?: number;
@@ -14,12 +17,20 @@ export interface StartRunOptions extends Omit<RunSuiteOptions, 'suite' | 'config
 
 const MINUTE = 60_000;
 
+/** The sandbox used when neither the caller nor `doki.config` names one. */
+export const DEFAULT_SANDBOX = NO_SANDBOX;
+
 /**
  * Resolves suite, config and adapter, then runs the suite and records every run in the ledger.
  * The config comes from `define`, else the `agents` of `doki.config`, else the ledger (configs used before).
  * Options left unset fall back to `doki.config` (repeat, setup command, timeouts).
  */
-export async function startRun(repo: string, adapters: readonly AgentAdapter[], options: StartRunOptions): Promise<Run[]> {
+export async function startRun(
+  repo: string,
+  adapters: readonly AgentAdapter[],
+  options: StartRunOptions,
+  sandboxes: readonly Sandbox[] = BUILTIN_SANDBOXES,
+): Promise<Run[]> {
   const project = (await loadProjectConfig(repo))?.config ?? {};
   const ledger = openLedger(repo);
   try {
@@ -40,7 +51,9 @@ export async function startRun(repo: string, adapters: readonly AgentAdapter[], 
     if (!adapter) {
       throw new Error(`no adapter "${config.adapter}"; available: ${adapters.map((a) => a.id).join(', ') || 'none'}`);
     }
-    const { suite: _s, suiteVersion: _v, configId: _c, define: _d, ...rest } = options;
+    // Before any run: a sandbox that cannot work here stops everything instead of failing every run.
+    const sandbox = await resolveSandbox(options.sandbox ?? project.sandbox ?? DEFAULT_SANDBOX, sandboxes);
+    const { suite: _s, suiteVersion: _v, configId: _c, define: _d, sandbox: _b, ...rest } = options;
     const defaults: Partial<RunSuiteOptions> = {
       ...(project.repeat !== undefined ? { repeat: project.repeat } : {}),
       ...(project.setupCommand !== undefined ? { setupCommand: project.setupCommand } : {}),
@@ -51,7 +64,7 @@ export async function startRun(repo: string, adapters: readonly AgentAdapter[], 
       ...(project.timeouts?.setup !== undefined ? { setupTimeoutMs: project.timeouts.setup * MINUTE } : {}),
     };
     const given = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
-    return await runSuite(ledger, { ...defaults, ...given, suite, config, adapter });
+    return await runSuite(ledger, { ...defaults, ...given, suite, config, adapter, sandbox });
   } finally {
     ledger.close();
   }

@@ -1,4 +1,4 @@
-import type { AgentAdapter, AgentOutputSummary, ConfigParamValue, TokenUsage } from '@doki/schema';
+import type { AgentAdapter, AgentOutputSummary, ConfigParamValue, SandboxNeeds, TokenUsage } from '@doki/schema';
 
 /**
  * Params understood by this adapter (`params` of an agent config):
@@ -107,6 +107,22 @@ export function parseClaudeOutput(output: string): AgentOutputSummary | undefine
   return summary;
 }
 
+/**
+ * What Claude Code needs in a sandbox: its login and the parts of its settings that choose the model or
+ * provider. `~/.claude.json` also lists every project on this machine by path, so only login fields are kept.
+ */
+export const CLAUDE_CODE_SANDBOX: SandboxNeeds = {
+  homeFiles: [
+    { path: '.claude/.credentials.json', writeBack: true },
+    {
+      path: '.claude.json',
+      keepKeys: ['oauthAccount', 'userID', 'hasCompletedOnboarding', 'lastOnboardingVersion', 'firstStartTime', 'installMethod', 'primaryApiKey', 'customApiKeyResponses'],
+    },
+    { path: '.claude/settings.json', keepKeys: ['env', 'model'] },
+  ],
+  env: ['ANTHROPIC_*', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX'],
+};
+
 /** Drives Claude Code in headless (print) mode with streamed JSON output, so partial runs still yield metrics. */
 export const claudeCodeAdapter: AgentAdapter = {
   id: 'claude-code',
@@ -128,5 +144,6 @@ export const claudeCodeAdapter: AgentAdapter = {
     return { command: 'claude', args, cwd };
   },
   parseOutput: parseClaudeOutput,
+  sandbox: CLAUDE_CODE_SANDBOX,
   parseVersion: (output) => /\d+\.\d+\.\d+(?:[-+][\w.]+)?/.exec(output)?.[0],
 };

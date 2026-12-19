@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { Command } from 'commander';
 import { CORE_VERSION, createDoki } from '@doki/core';
+import type { Sandbox } from '@doki/core';
 import type { AgentAdapter } from '@doki/schema';
 import { builtinAdapters } from './adapters.ts';
 import { registerInit } from './commands/init.ts';
@@ -20,6 +21,8 @@ export const CLI_VERSION = '0.0.0';
 export interface CliDeps {
   io?: Partial<CliIO>;
   adapters?: readonly AgentAdapter[];
+  /** Sandboxes to choose from. Default: the ones built into core. */
+  sandboxes?: readonly Sandbox[];
 }
 
 function openWithDefaultApp(path: string): void {
@@ -41,6 +44,8 @@ export function createProgram(deps: CliDeps = {}): Command {
     ...deps.io,
   };
   const adapters = deps.adapters ?? builtinAdapters;
+  const sandboxes = deps.sandboxes;
+  const ctx = { io, adapters, ...(sandboxes ? { sandboxes } : {}) };
 
   const program = new Command()
     .name('doki')
@@ -58,9 +63,9 @@ export function createProgram(deps: CliDeps = {}): Command {
     .option('-C, --repo <path>', 'repository to inspect', io.cwd)
     .option('--json', 'print the report as JSON')
     .action(async (opts: { repo: string; json?: boolean }) => {
-      const doki = createDoki({ repo: opts.repo, adapters });
-      const [repo, agents] = await Promise.all([doki.repoInfo(), doki.detectAgents()]);
-      const report = { cliVersion: CLI_VERSION, coreVersion: CORE_VERSION, repo, agents };
+      const doki = createDoki({ repo: opts.repo, adapters, ...(sandboxes ? { sandboxes } : {}) });
+      const [repo, agents, sandboxStatus] = await Promise.all([doki.repoInfo(), doki.detectAgents(), doki.checkSandboxes()]);
+      const report = { cliVersion: CLI_VERSION, coreVersion: CORE_VERSION, repo, agents, sandboxes: sandboxStatus };
 
       if (opts.json) {
         io.out(JSON.stringify(report, null, 2));
@@ -73,12 +78,20 @@ export function createProgram(deps: CliDeps = {}): Command {
         const status = agent.installed ? `✓  ${agent.version ?? ''}` : '✗  not installed';
         io.out(`agent  ${agent.displayName.padEnd(12)} ${status}`);
       }
+      for (const sandbox of sandboxStatus) {
+        const auto = sandbox.autoOn.includes(process.platform) ? '  (auto)' : '';
+        const status = sandbox.check.available
+          ? `✓${auto}`
+          : `✗  ${sandbox.check.reason}${sandbox.check.hint ? `: ${sandbox.check.hint}` : ''}`;
+        io.out(`sandbox ${sandbox.kind.padEnd(11)} ${status}`);
+      }
+      if (sandboxStatus.length === 0) io.out('sandbox none available yet: agents run directly on this machine');
     });
 
   registerInit(program, { io, adapters });
   registerMine(program, { io, adapters });
   registerSuite(program, { io, adapters });
-  registerRun(program, { io, adapters });
+  registerRun(program, ctx);
   registerJudge(program, { io, adapters });
   registerBaseline(program, { io, adapters });
   registerRegress(program, { io, adapters });

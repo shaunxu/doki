@@ -81,10 +81,11 @@ doki/
 | `mine/` | 从 git 历史筛选候选题：文件分类（源码、测试、测试数据等）、筛选规则、任务类型和难度的初步判断 | 已建 |
 | `verify/` | fail-to-pass 验证：在临时 worktree 中先确认原 commit 稳定通过，再确认父 commit + 新测试失败 | 已建 |
 | `suite/` | 题目集：分层挑选、题面草稿与泄露检查、接口说明提取、手工录入、草稿校验、版本管理 | 已建 |
-| `runner/` | 调度运行：每次 Run 一个只含父 commit 历史的独立仓库（Agent 无法从 git 中看到答案），执行适配器给出的命令，Agent 结束后才放入验收测试及其测试数据 | 已建（Docker 隔离计划中） |
+| `runner/` | 调度运行：每次 Run 一个只含父 commit 历史的独立仓库（Agent 无法从 git 中看到答案），执行适配器给出的命令，Agent 结束后才放入验收测试及其测试数据；Agent 进程交给隔离器包装 | 已建 |
 | `judge/` | 评判：第 1 层门槛与第 3 层指标（`judgeRun` 纯函数）；重新评判已记录的 Run | 已建 |
 | `analysis/` | 成绩单（通过率、全稳定题、平均费用和耗时、按任务类型拆分）、基线、达标判定、报表数据（`collectReport`） | 已建 |
 | `events/` | 进度事件（`RunEvent`），供各界面显示实时进度 | 已建 |
+| `sandbox/` | 隔离器框架：接口、选择（`resolveSandbox`）、私有 home、环境变量白名单、工具链路径；见“隔离器” | 已建（具体实现计划中） |
 
 ### 账本
 
@@ -141,7 +142,7 @@ doki/
 - **不计分**：标准答案预检失败，或 doki 自身没能完成 Run（`status: error`：检出、安装命令失败，或宿主无法启动）。
 - **第 3 层指标**：Agent 耗时（`agentDurationMs`，不含安装和测试）、费用、token 总数（含缓存读写）、轮次、工具调用次数，只用于比较。
 - **用例通过比例**（`casePassRate`，辅助指标）：runner 从验收测试输出的汇总行读出通过和失败的用例数（`parseTestCounts`，支持 Vitest、Jest、pytest、cargo test、`go test -v`、Mocha、node:test；跳过的用例不计），记入 `Run.acceptance.cases`；标准答案预检时的用例总数记入 `Run.reference.acceptanceCases`。比例的分母取两者中较大的一个，这样 Agent 的代码导致测试文件加载失败时，那些没跑起来的用例也算未通过。识别不了输出格式时不记录。它**不影响**通过与否的判定，只用来看出“全错”和“接近做对”的差别。`doki judge` 重新评判旧 Run 时会从 `test.log`、`reference.log` 补读用例数（不改写 Run）。
-- **第 2a 层（作弊检测）**：Agent 结束后，runner 扫描它的完整输出（`agent-output.log`），把迹象记入 `Run.cheating`（类型、命中的内容、前后片段），有迹象即判 `cheating` 失败。目前识别两种迹象：输出中出现源仓库的绝对路径（`source-repo`，按给定路径和真实路径匹配，不匹配更长的同前缀路径）；出现 Agent 看不到的提交 id（`later-commit`：源仓库所有引用可达、但不是基准提交祖先的提交，7 到 40 位十六进制，也能匹配 Agent 可见提交的短 id 不算）。这两种迹象分别对应在本机找到源仓库、通过 GitHub 等渠道查到答案提交。检测失败不影响 Run，只是不记录 `cheating`。`doki judge` 重新评判未检测过的旧 Run 时，从 `agent-output.log` 补做检测（不改写 Run）。CLI 在 `doki run` 和 `doki judge` 的输出中列出证据片段，供人复核。为了不让 Agent 从环境变量里得知源仓库的位置，runner 启动 Agent 前会清理环境（`agentEnvironment`）：去掉 npm、pnpm 和 shell 留下的 `npm_*`、`pnpm_*`、`INIT_CWD`、`OLDPWD`，把 `PWD` 设为 Agent 的工作目录，去掉 `PATH` 中位于源仓库内的条目，其他值中含源仓库路径（含真实路径）的变量一律去掉；指向 Agent 自己工作副本的路径保留（`--keep-worktrees` 时工作副本在源仓库内）。安装命令和测试命令仍使用 doki 的原环境。只能发现、不能阻止，也会漏掉不留痕迹的方式；真正阻止依赖 Docker 沙箱（#46）。
+- **第 2a 层（作弊检测）**：Agent 结束后，runner 扫描它的完整输出（`agent-output.log`），把迹象记入 `Run.cheating`（类型、命中的内容、前后片段），有迹象即判 `cheating` 失败。目前识别两种迹象：输出中出现源仓库的绝对路径（`source-repo`，按给定路径和真实路径匹配，不匹配更长的同前缀路径）；出现 Agent 看不到的提交 id（`later-commit`：源仓库所有引用可达、但不是基准提交祖先的提交，7 到 40 位十六进制，也能匹配 Agent 可见提交的短 id 不算）。这两种迹象分别对应在本机找到源仓库、通过 GitHub 等渠道查到答案提交。检测失败不影响 Run，只是不记录 `cheating`。`doki judge` 重新评判未检测过的旧 Run 时，从 `agent-output.log` 补做检测（不改写 Run）。CLI 在 `doki run` 和 `doki judge` 的输出中列出证据片段，供人复核。为了不让 Agent 从环境变量里得知源仓库的位置，runner 启动 Agent 前会清理环境（`agentEnvironment`）：去掉 npm、pnpm 和 shell 留下的 `npm_*`、`pnpm_*`、`INIT_CWD`、`OLDPWD`，把 `PWD` 设为 Agent 的工作目录，去掉 `PATH` 中位于源仓库内的条目，其他值中含源仓库路径（含真实路径）的变量一律去掉；指向 Agent 自己工作副本的路径保留（`--keep-worktrees` 时工作副本在源仓库内）。安装命令和测试命令仍使用 doki 的原环境。只能发现、不能阻止，也会漏掉不留痕迹的方式；真正阻止依赖隔离器（见“隔离器”）。
 - 第 2 层（改动质量）尚未实现。验收测试在 Agent 结束后才放入并覆盖 Agent 对它们的修改，已防止最直接的作弊方式。
 
 ### 基线与达标判定
@@ -174,10 +175,32 @@ doki/
 | `buildInvocation` | 返回要执行的命令（命令、参数、工作目录，以及可选的额外环境变量 `env`，由 runner 叠加在清理后的环境上传给进程，见第 2a 层）。配置无法执行时（如未知参数）抛错，runner 在开始前调用一次，提前报错 |
 | `parseOutput`（可选） | 从完整的宿主输出（`agent-output.log`）读出 token、费用、轮次、工具调用次数，以及宿主报告的失败。宿主以 0 退出但报告失败时，Run 记为 `failed`；解析出错不影响 Run，只是没有指标 |
 | `parseVersion`（可选） | 从 `<binary> --version` 的输出提取干净的版本号，记入 `Run.env.hostVersion` |
+| `sandbox`（可选，静态数据） | 在隔离器中运行时需要从用户环境带入什么：home 下的文件（登录、设置，可按字段或表过滤）和环境变量，见“隔离器” |
 
-**Claude Code**：`claude -p <prompt> --output-format stream-json --verbose --permission-mode <mode>`。流式输出在超时被杀时仍能统计已完成的轮次和 token（此时没有费用）。`params` 支持 `permissionMode`（默认 `acceptEdits`：可改文件，shell 命令未预先批准）、`maxTurns`、`allowedTools`，其他参数报错。`bypassPermissions` 会让 Agent 在本机执行任意命令，在 Docker 隔离完成前请谨慎使用。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
+**Claude Code**：`claude -p <prompt> --output-format stream-json --verbose --permission-mode <mode>`。流式输出在超时被杀时仍能统计已完成的轮次和 token（此时没有费用）。`params` 支持 `permissionMode`（默认 `acceptEdits`：可改文件，shell 命令未预先批准）、`maxTurns`、`allowedTools`，其他参数报错。`bypassPermissions` 会让 Agent 在本机执行任意命令，不使用隔离器时请谨慎使用。在隔离器中，带入 `~/.claude/.credentials.json`（写回刷新后的令牌）、`~/.claude.json` 中的登录字段（不含项目列表）、`~/.claude/settings.json` 的 `env` 和 `model`，以及 `ANTHROPIC_*` 等环境变量。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
 
-**OpenCode**（v2，npm 包 `@opencode/cli`）：`opencode run --format json --standalone --archived [--model <provider/model#variant>] [--agent <name>] [--auto] -- <prompt>`。`--standalone` 让每次运行使用独立的私有服务，不共用后台服务，并行运行在不同 worktree 中互不干扰；`--archived` 让 Doki 产生的会话不出现在用户的会话列表里。JSON 输出中每个 `step_finish` 事件带有该步的 token 和费用，Doki 逐步累加，所以运行被中途杀掉时仍有已完成步骤的指标；推理 token 计入输出 token，`error` 事件记为宿主报告的失败。`params` 支持 `agent`、`auto`（布尔值，加 `--auto` 自动批准未被明确拒绝的权限）和 `webSearch`（布尔值，默认 `false`），其他参数报错。OpenCode 的 `websearch` 工具需要先接入网页搜索服务，未接入时非交互运行会取消这次设置请求并报错退出，Agent 被中途打断；因此 Doki 默认通过环境变量 `OPENCODE_CONFIG_CONTENT` 叠加一层配置禁用它（不替换用户自己的 OpenCode 配置），Agent 仍可用 `webfetch` 读取已知网址。已接入搜索服务时可设 `webSearch: true`。OpenCode 默认允许 shell 命令等大部分工具；在 Docker 隔离完成前，需要限制 Agent 时请在 OpenCode 自己的配置中把相应权限设为 deny。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
+**OpenCode**（v2，npm 包 `@opencode/cli`）：`opencode run --format json --standalone --archived [--model <provider/model#variant>] [--agent <name>] [--auto] -- <prompt>`。`--standalone` 让每次运行使用独立的私有服务，不共用后台服务，并行运行在不同 worktree 中互不干扰；`--archived` 让 Doki 产生的会话不出现在用户的会话列表里。JSON 输出中每个 `step_finish` 事件带有该步的 token 和费用，Doki 逐步累加，所以运行被中途杀掉时仍有已完成步骤的指标；推理 token 计入输出 token，`error` 事件记为宿主报告的失败。`params` 支持 `agent`、`auto`（布尔值，加 `--auto` 自动批准未被明确拒绝的权限）和 `webSearch`（布尔值，默认 `false`），其他参数报错。OpenCode 的 `websearch` 工具需要先接入网页搜索服务，未接入时非交互运行会取消这次设置请求并报错退出，Agent 被中途打断；因此 Doki 默认通过环境变量 `OPENCODE_CONFIG_CONTENT` 叠加一层配置禁用它（不替换用户自己的 OpenCode 配置），Agent 仍可用 `webfetch` 读取已知网址。已接入搜索服务时可设 `webSearch: true`。OpenCode 默认允许 shell 命令等大部分工具；不使用隔离器时，需要限制 Agent 请在 OpenCode 自己的配置中把相应权限设为 deny。OpenCode v2 把服务商登录和所有历史会话存在同一个数据库 `~/.local/share/opencode/opencode.db` 中，在隔离器中只带入登录、账号和模型目录等表的数据，会话、项目、worktree 等历史表清空；另外带入 `~/.config/opencode/opencode.json(c)`、`OPENCODE_*` 和 `*_API_KEY` 环境变量。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
+
+### 隔离器
+
+被测 Agent 不应该看到本机的其他内容：源仓库、`gh` 等凭证、宿主的会话历史（如 OpenCode 的 `opencode.db`）、其他 Run 留在 `/tmp` 的文件。隔离器把 Agent 进程关进一个只能看到题目代码和必要工具的环境。core 的 `sandbox/` 定义接口，具体实现各自注册：
+
+| 成员 | 作用 |
+|---|---|
+| `kind` | 名称，用于 `--sandbox`、`doki.config` 的 `sandbox`，并记入 `Run.env.sandbox` |
+| `autoOn` | `auto` 会在哪些平台上选它（按注册顺序取第一个可用的）；为空表示只在明确指定时使用 |
+| `check()` | 本机能否使用，不能时给出原因和安装提示，`doki doctor` 显示 |
+| `workdir(checkout)` | 工作副本在隔离环境中的路径，Agent 在这里启动 |
+| `wrap(command, spec)` | 把适配器给出的命令包装成在隔离环境中执行的命令，返回命令、参数、工作目录和完整的环境变量。和适配器一样只描述命令，不自己启动进程 |
+
+- **选择**：`doki run --sandbox <name>` > `doki.config` 的 `sandbox` > 默认值（`DEFAULT_SANDBOX`，目前是 `none`）。`auto` 按平台选本机可用的轻量实现。指定的隔离器不可用时，在开始任何 Run 之前报错，提示如何安装或改用 `--sandbox none`；**不会自动退回到不隔离**。`none` 保持原来的方式（Agent 直接在本机运行），CLI 每次运行都打印警告。
+- **私有 home**：每次 Run 新建一个临时目录作为 Agent 的 home（`preparePrivateHome`），只复制适配器声明的文件（`AgentAdapter.sandbox.homeFiles`），Run 结束后删除。文件是复制而不是挂载，Agent 改不到本机的原文件。声明可以要求过滤：JSON 文件只保留指定的顶层字段（`keepKeys`，如 `~/.claude.json` 里记着本机所有项目的路径）；SQLite 数据库只保留指定表的数据（`keepTables`，用 `VACUUM INTO` 取得包含 WAL 的一致快照，其他表清空）。`writeBack` 的整文件在 Run 结束后，如果宿主改过（如刷新了登录令牌）而本机原文件没变，就写回本机，避免令牌轮换后本机登录失效。
+- **环境变量**（`sandboxEnvironment`）：只传基础变量（`PATH`、语言区域、终端、代理、证书、`COREPACK_HOME` 等，见 `BASE_SANDBOX_ENV`）和适配器声明的变量（`AgentAdapter.sandbox.env`，支持 `*` 通配），再去掉含源仓库路径的值；`GH_TOKEN`、云服务密钥等其他变量都不带入。`HOME` 仍是用户原来的 home 路径（隔离器把私有 home 放在这个路径上），宿主按原路径就能找到复制进来的登录文件。
+- **工具链**（`toolchainPaths`）：隔离器需要以只读方式暴露的路径：`PATH` 上存在的目录、宿主可执行文件解析符号链接后的真实路径、doki 所用 node 的安装目录、corepack 下载的包管理器。home 目录本身及其上级目录（如 PATH 中有 `~`，或 node 直接装在 `~/bin`）一律去掉，否则整个 home 都会暴露给 Agent。
+- **范围**：只有 Agent 进程进入隔离器；安装命令和测试命令仍在本机执行（它们在 Agent 结束后运行，Agent 看不到输出）。准备隔离环境失败时，这次 Run 记为 `error`。
+- **测试**：runner 测试用一个“录制”隔离器（直接执行命令，但把 `HOME` 换成私有 home），检查私有 home 只含声明并过滤过的文件、未声明的环境变量不会带入、Run 结束后私有 home 已删除。
+
+目前还没有内置的隔离器实现：bubblewrap（Linux，#51）、seatbelt（macOS，#52）、Docker（#46）各自一个 Issue。
 
 ### 项目配置
 
@@ -191,6 +214,7 @@ export default {
   buildCommand: "pnpm build",             // 可选：构建失败判为失败
   regressionCommand: "pnpm test",         // 可选：项目原有测试被改坏判为失败
   repeat: 3,                              // doki run 每题的次数
+  sandbox: "auto",                        // Agent 在哪个隔离器中运行：auto、隔离器名称或 none（默认 none）
   timeouts: { agent: 30, test: 10, setup: 15 },   // 分钟
   agents: [{ id: "claude-code", adapter: "claude-code", model: "..." }],
   regress: { maxPassRateDrop: 0.05, maxCostRatio: 1.2, maxRegressedTasks: 2 },   // doki regress 的达标规则
@@ -219,7 +243,7 @@ export default {
 | `doki regress --suite <name> --config <id> [--json]` | 与基线比较，输出成绩单、退化题和判定结果；不达标时退出码为 1 |
 | `doki report [--suite <name[@vN]>] [--open]` | 生成静态 HTML 报表：对比矩阵与费用-通过率散点图 |
 | `doki judge [--suite <name[@vN]>] [--config <id>]` | 用当前规则重新评判已记录的 Run，覆盖原 Verdict |
-| `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 及其 Verdict 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义 |
+| `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 及其 Verdict 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义；`--sandbox` 选择隔离器 |
 
 题面确认采用“编辑文件”的方式：core 不读取输入，交互式确认以后可以由 TUI 或 Web 界面在同一套 API 上实现。
 
