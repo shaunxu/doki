@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentAdapter, AgentConfig, Suite, Task } from '@doki/schema';
 import { createTempRepo, fakeAdapter, type TempRepo } from '@doki/testkit';
@@ -137,6 +137,38 @@ describe('runSuite', () => {
     });
     const [run] = await runSuite(l, { suite, config, adapter: withEnv, repeat: 1 });
     expect(await readFile(join(l.runDir(run!.id), 'agent-output.log'), 'utf8')).toContain('setting=on path=kept');
+  });
+
+  it('keeps the source repository out of the agent environment, but not out of setup', async () => {
+    const { suite, ledger: l } = await setup();
+    const saved = { ...process.env };
+    process.env.PATH = [join(repo!.path, 'node_modules', '.bin'), process.env.PATH].join(delimiter);
+    process.env.INIT_CWD = repo!.path;
+    process.env.npm_lifecycle_script = `cd ${repo!.path} && doki run`;
+    process.env.DOKI_TEST_LEAK = join(repo!.path, 'notes');
+    const dumps = scripted('console.log("ENV " + JSON.stringify(process.env))');
+    try {
+      const [run] = await runSuite(l, {
+        suite,
+        config,
+        adapter: dumps,
+        repeat: 1,
+        setupCommand: 'echo "setup sees $DOKI_TEST_LEAK"',
+      });
+      const dir = l.runDir(run!.id);
+      const trace = await readFile(join(dir, 'agent-output.log'), 'utf8');
+      const env = JSON.parse(trace.slice(trace.indexOf('ENV ') + 4).split('\n')[0]!) as Record<string, string>;
+      expect(Object.values(env).filter((v) => v.includes(repo!.path))).toEqual([]);
+      expect(env).not.toHaveProperty('INIT_CWD');
+      expect(env).not.toHaveProperty('npm_lifecycle_script');
+      expect(env.HOME).toBe(process.env.HOME);
+      expect(env.PATH).toBe(saved.PATH);
+      expect(run!.cheating).toEqual([]);
+      expect(await readFile(join(dir, 'setup.log'), 'utf8')).toContain(`setup sees ${join(repo!.path, 'notes')}`);
+    } finally {
+      for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
   });
 
   it('tells the agent the interface the acceptance tests use', async () => {

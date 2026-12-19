@@ -13,7 +13,10 @@ export interface ShellResult {
 export interface ShellOptions {
   cwd: string;
   timeoutMs?: number;
+  /** Variables added on top of the base environment. */
   env?: Record<string, string>;
+  /** The environment to start from. Default `process.env`. */
+  baseEnv?: Readonly<Record<string, string | undefined>>;
   signal?: AbortSignal;
   /** Characters of output to keep (the tail). Default 64 KiB. */
   maxOutput?: number;
@@ -41,7 +44,7 @@ export function runCommand(command: string, args: readonly string[], options: Sh
   return new Promise((resolve, reject) => {
     const child = spawn(command, [...args], {
       cwd: options.cwd,
-      env: { ...process.env, ...options.env },
+      env: { ...(options.baseEnv ?? process.env), ...options.env },
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
