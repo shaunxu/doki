@@ -65,6 +65,7 @@ pnpm monorepo，Node 24，TypeScript，ESM。
 | `pnpm typecheck` | 类型检查（含测试代码） |
 | `pnpm build` | 构建 |
 | `pnpm check` | 类型检查 + 测试 + 构建 |
+| `pnpm pack:cli` | 打包可独立安装的 CLI（`dist/doki-cli-<版本>.tgz`） |
 
 ## 工作流程
 

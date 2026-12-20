@@ -37,6 +37,21 @@ describe('doki doctor', () => {
     expect(text).toContain('git ✓');
     expect(text).toMatch(/agent {2}Fake Agent +✓/);
     expect(text).toContain('sandbox none available yet');
+    // A fresh repository: the next step is to set doki up.
+    expect(text).toMatch(/^next +doki init/m);
+  });
+
+  it('points at the ledger, not doki.config, when a ledger file is broken', async () => {
+    repo = await createTempRepo([{ message: 'init', files: { 'a.txt': 'a', '.doki/suites/bugfix/v1.json': '{"name": "bugfix"}' } }]);
+    const out: string[] = [];
+    await run(['node', 'doki', 'doctor', '--json'], { io: { out: (l) => out.push(l), err: () => {}, cwd: repo.path }, adapters: [fakeAdapter()], sandboxes: [] });
+    const next: string[] = JSON.parse(out.join('\n')).next;
+    expect(next).toEqual([expect.stringMatching(/^fix the ledger in \.doki\/: .*v1\.json/)]);
+  });
+
+  it('includes the next steps in the JSON report', async () => {
+    const report = JSON.parse(await doctor(['--json']));
+    expect(report.next).toEqual([expect.stringMatching(/^doki init/)]);
   });
 
   it('shows which sandboxes work here and which one auto picks', async () => {

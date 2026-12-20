@@ -20,7 +20,9 @@
     "check": "pnpm typecheck && pnpm test && pnpm build",
     "prepare": "husky",
     "lint:commits": "commitlint --from origin/main --to HEAD --verbose",
-    "lint:branch": "node scripts/check-branch.js"
+    "lint:branch": "node scripts/check-branch.js",
+    "pack:cli": "pnpm build && node scripts/pack-cli.js",
+    "smoke:cli": "node scripts/smoke-cli-package.js"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
