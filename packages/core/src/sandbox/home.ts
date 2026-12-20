@@ -7,6 +7,8 @@ import type { HomeFile, SandboxNeeds } from '@doki/schema';
 export interface PrivateHome {
   /** The directory to use as the agent's home. */
   dir: string;
+  /** An empty temporary directory for this run only, next to the home (for sandboxes that cannot give the agent its own `/tmp`). */
+  tmp: string;
   /** Files that were copied in, relative to the home directory. */
   copied: string[];
   /** Copies `writeBack` files home when the host changed them and nothing else did, then deletes the directory. */
@@ -84,10 +86,14 @@ function relativePath(path: string): string {
  * copied from `userHome` and filtered: login, not history.
  */
 export async function preparePrivateHome(needs: SandboxNeeds | undefined, userHome: string): Promise<PrivateHome> {
-  const dir = await mkdtemp(join(tmpdir(), 'doki-home-'));
+  const root = await mkdtemp(join(tmpdir(), 'doki-home-'));
+  const dir = join(root, 'home');
+  const tmp = join(root, 'tmp');
   const copied: string[] = [];
   const writeBacks: { from: string; to: string; original: Buffer }[] = [];
   try {
+    await mkdir(dir);
+    await mkdir(tmp);
     for (const file of needs?.homeFiles ?? []) {
       const path = relativePath(file.path);
       const from = join(userHome, path);
@@ -99,11 +105,12 @@ export async function preparePrivateHome(needs: SandboxNeeds | undefined, userHo
       }
     }
   } catch (error) {
-    await rm(dir, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
     throw error;
   }
   return {
     dir,
+    tmp,
     copied,
     async finish() {
       try {
@@ -114,7 +121,7 @@ export async function preparePrivateHome(needs: SandboxNeeds | undefined, userHo
           if (changed && !changed.equals(original) && current?.equals(original)) await writeFile(from, changed);
         }
       } finally {
-        await rm(dir, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true });
       }
     },
   };

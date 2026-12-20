@@ -85,7 +85,7 @@ doki/
 | `judge/` | 评判：第 1 层门槛与第 3 层指标（`judgeRun` 纯函数）；重新评判已记录的 Run | 已建 |
 | `analysis/` | 成绩单（通过率、全稳定题、平均费用和耗时、按任务类型拆分）、基线、达标判定、报表数据（`collectReport`） | 已建 |
 | `events/` | 进度事件（`RunEvent`），供各界面显示实时进度 | 已建 |
-| `sandbox/` | 隔离器：接口、选择（`resolveSandbox`）、私有 home、环境变量白名单、工具链路径，以及 bubblewrap 实现；见“隔离器” | 已建（seatbelt、Docker 计划中） |
+| `sandbox/` | 隔离器：接口、选择（`resolveSandbox`）、私有 home、环境变量白名单、工具链路径，以及 bubblewrap、seatbelt 实现；见“隔离器” | 已建（Docker 计划中） |
 
 ### 账本
 
@@ -195,7 +195,7 @@ doki/
 
 - **选择**：`doki run --sandbox <name>` > `doki.config` 的 `sandbox` > 默认值（`DEFAULT_SANDBOX`，即 `auto`）。`auto` 按平台选本机可用的轻量实现。指定的隔离器不可用时，在开始任何 Run 之前报错，提示如何安装或改用 `--sandbox none`；**不会自动退回到不隔离**。`none` 保持原来的方式（Agent 直接在本机运行），CLI 每次运行都打印警告。
 - **私有 home**：每次 Run 新建一个临时目录作为 Agent 的 home（`preparePrivateHome`），只复制适配器声明的文件（`AgentAdapter.sandbox.homeFiles`），Run 结束后删除。文件是复制而不是挂载，Agent 改不到本机的原文件。声明可以要求过滤：JSON 文件只保留指定的顶层字段（`keepKeys`，如 `~/.claude.json` 里记着本机所有项目的路径）；SQLite 数据库只保留指定表的数据（`keepTables`，用 `VACUUM INTO` 取得包含 WAL 的一致快照，其他表清空）。`writeBack` 的整文件在 Run 结束后，如果宿主改过（如刷新了登录令牌）而本机原文件没变，就写回本机，避免令牌轮换后本机登录失效。
-- **环境变量**（`sandboxEnvironment`）：只传基础变量（`PATH`、语言区域、终端、代理、证书、`COREPACK_HOME` 等，见 `BASE_SANDBOX_ENV`）和适配器声明的变量（`AgentAdapter.sandbox.env`，支持 `*` 通配），再去掉含源仓库路径的值；`GH_TOKEN`、云服务密钥等其他变量都不带入。`HOME` 仍是用户原来的 home 路径（隔离器把私有 home 放在这个路径上），宿主按原路径就能找到复制进来的登录文件。
+- **环境变量**（`sandboxEnvironment`）：只传基础变量（`PATH`、语言区域、终端、代理、证书、`COREPACK_HOME` 等，见 `BASE_SANDBOX_ENV`）和适配器声明的变量（`AgentAdapter.sandbox.env`，支持 `*` 通配），再去掉含源仓库路径的值；`GH_TOKEN`、云服务密钥等其他变量都不带入。`HOME` 默认仍是用户原来的 home 路径（隔离器把私有 home 放在这个路径上），宿主按原路径就能找到复制进来的登录文件；不能重映射路径的隔离器（seatbelt）通过 `homePath` 声明私有 home 就在它的真实路径上，`HOME` 指向它，此时 runner 还会把 `COREPACK_HOME` 指向用户已下载的包管理器（只读）。私有 home 旁边还有一个每次 Run 独立的空临时目录（`SandboxSpec.tmp`），给不能提供独立 `/tmp` 的隔离器用，Run 结束后和私有 home 一起删除。
 - **工具链**（`toolchainPaths`）：隔离器需要以只读方式暴露的路径：`PATH` 上存在的目录、宿主可执行文件解析符号链接后的真实路径、doki 所用 node 的安装目录、corepack 下载的包管理器。home 目录本身及其上级目录（如 PATH 中有 `~`，或 node 直接装在 `~/bin`）一律去掉，否则整个 home 都会暴露给 Agent。
 - **范围**：只有 Agent 进程进入隔离器；安装命令和测试命令仍在本机执行（它们在 Agent 结束后运行，Agent 看不到输出）。准备隔离环境失败时，这次 Run 记为 `error`。
 - **测试**：runner 测试用一个“录制”隔离器（直接执行命令，但把 `HOME` 换成私有 home），检查私有 home 只含声明并过滤过的文件、未声明的环境变量不会带入、Run 结束后私有 home 已删除。
@@ -209,7 +209,16 @@ doki/
 - 测试：`bwrapArgs` 的单元测试；集成测试在 bwrap 可用时运行（CI 安装 bubblewrap 并要求必须通过），让 fakeAdapter 在隔离器中尝试读取源仓库、未声明的 `gh` 凭证、`/tmp` 下其他 Run 留下的文件，并统计可见进程，同时确认声明的登录文件可读、改动代码后验收测试正常通过。
 - CLI 和其他与隔离无关的测试用 testkit 的 `passThroughSandbox()`（直接执行，`auto` 在任何平台都会选它），不依赖本机是否装了 bubblewrap。
 
-seatbelt（macOS，#52）和 Docker（#46）各自一个 Issue。
+**seatbelt**（macOS，`auto` 的默认选择）：用系统自带的 `sandbox-exec`，不需要安装任何东西。`seatbeltProfile` 生成的 SBPL 策略默认拒绝一切，只允许：
+- 启动程序及其所需的系统服务（mach、sysctl 读取、IPC 等），只能向同一隔离器内的进程发信号、查看其信息；网络（供模型调用）。
+- 读取文件元数据（让路径能正常解析）；读取系统目录（`/System`、`/usr`、`/bin`、`/sbin`、`/Library`、`/private/etc`、时区、DNS 配置、Xcode 开发者目录、Homebrew、MacPorts、Nix）和工具链路径。
+- 读写工作副本、私有 home、本次 Run 的临时目录（设为 `TMPDIR`）和 `/dev`。seatbelt 按真实路径匹配，策略中同时写入给定路径和真实路径（`/var/folders/…` 实为 `/private/var/folders/…`）。
+
+与 bubblewrap 的差别：seatbelt 不能重映射路径，Agent 在真实路径的工作副本中工作（不是 `/work`），`HOME` 是私有 home 的真实路径；被拒绝的路径仍然存在（`stat` 能看到，读取、列目录、写入时报错）；无法隐藏其他进程；没有独立的 `/tmp`，Agent 应使用 `TMPDIR`。`check()` 用完整策略试跑一次，失败时（如 doki 本身运行在另一个隔离器中，seatbelt 不能嵌套）给出原因。
+
+测试：`seatbeltProfile` 的单元测试；集成测试在 seatbelt 可用时运行（CI 的 macOS 任务要求必须通过），让 fakeAdapter 尝试读取源仓库、未声明的 `gh` 凭证、其他 Run 留下的文件和向工作副本外写入，同时确认声明的登录文件可读、`TMPDIR` 可写、shell 可用、改动代码后验收测试正常通过。CI 在 Ubuntu 和 macOS 上都运行完整的 `pnpm check`。
+
+Docker（#46）另有 Issue。
 
 ### 项目配置
 

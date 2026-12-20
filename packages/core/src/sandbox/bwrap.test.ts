@@ -11,6 +11,7 @@ import { BWRAP_WORKDIR, bwrapArgs, bwrapSandbox } from './bwrap.ts';
 const spec = {
   checkout: '/tmp/doki-run-abc',
   home: { source: '/tmp/doki-home-xyz', target: '/home/user' },
+  tmp: '/tmp/doki-tmp-xyz',
   readOnly: ['/home/user/.nvm/versions/node/v24', '/usr/local/bin', '/home/user/.local/bin'],
   env: { PATH: '/usr/bin' },
 };

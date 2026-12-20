@@ -250,16 +250,15 @@ async function prepareAgent(repo: string, task: Task, checkout: string, ctx: Run
   const home = await preparePrivateHome(ctx.adapter.sandbox, userHome);
   try {
     const workdir = sandbox.workdir(checkout);
+    const homePath = sandbox.homePath?.(home.dir, userHome) ?? userHome;
     const invocation = ctx.adapter.buildInvocation({ prompt, cwd: workdir, config: ctx.config });
     const allow = ctx.adapter.sandbox?.env ?? [];
-    const env = { ...(await sandboxEnvironment(process.env, { repo, checkout, workdir, home: userHome, allow })), ...invocation.env };
-    const readOnly = await toolchainPaths({
-      path: env.PATH,
-      binary: invocation.command,
-      home: userHome,
-      ...(env.COREPACK_HOME ? { corepackHome: env.COREPACK_HOME } : {}),
-    });
-    const command = sandbox.wrap(invocation, { checkout, home: { source: home.dir, target: userHome }, readOnly, env });
+    const env = { ...(await sandboxEnvironment(process.env, { repo, checkout, workdir, home: homePath, allow })), ...invocation.env };
+    const corepackHome = env.COREPACK_HOME ?? join(userHome, '.cache', 'node', 'corepack');
+    const readOnly = await toolchainPaths({ path: env.PATH, binary: invocation.command, home: userHome, corepackHome });
+    // Corepack looks under HOME; when the home moved, point it at the user's downloads (exposed read-only above).
+    if (homePath !== userHome && !env.COREPACK_HOME && readOnly.includes(corepackHome)) env.COREPACK_HOME = corepackHome;
+    const command = sandbox.wrap(invocation, { checkout, home: { source: home.dir, target: homePath }, tmp: home.tmp, readOnly, env });
     return { name: invocation.command, command, finish: () => home.finish() };
   } catch (error) {
     await home.finish();

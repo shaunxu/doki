@@ -223,6 +223,43 @@ describe('runSuite', () => {
     }
   });
 
+  it('gives the private home as HOME to a sandbox that cannot place it at the user home path', async () => {
+    const { suite, ledger: l } = await setup();
+    const userHome = await mkdtemp(join(tmpdir(), 'doki-userhome-'));
+    await mkdir(join(userHome, '.host'), { recursive: true });
+    await writeFile(join(userHome, '.host', 'login.json'), '{"token":"t"}');
+    const specs: SandboxSpec[] = [];
+    const inPlace: Sandbox = {
+      kind: 'in-place',
+      autoOn: [],
+      check: async () => ({ available: true }),
+      workdir: (checkout) => checkout,
+      homePath: (privateHome) => privateHome,
+      wrap: (command, spec) => {
+        specs.push(spec);
+        return { command: command.command, args: [...command.args], cwd: spec.checkout, env: { ...spec.env } };
+      },
+    };
+    const reads = scripted(
+      `const fs = require('node:fs'), path = require('node:path');
+       console.log('HOME ' + process.env.HOME);
+       console.log('LOGIN ' + fs.readFileSync(path.join(process.env.HOME, '.host', 'login.json'), 'utf8'));
+       fs.writeFileSync('src/add.cjs', ${JSON.stringify(addV2)});`,
+      { sandbox: { homeFiles: [{ path: '.host/login.json' }] } },
+    );
+    try {
+      const [run] = await runSuite(l, { suite, config, adapter: reads, repeat: 1, sandbox: inPlace, userHome });
+      const trace = await readFile(join(l.runDir(run!.id), 'agent-output.log'), 'utf8');
+      expect(specs[0]!.home.target).toBe(specs[0]!.home.source);
+      expect(trace).toContain(`HOME ${specs[0]!.home.source}`);
+      expect(trace).toContain('LOGIN {"token":"t"}');
+      expect(existsSync(specs[0]!.tmp)).toBe(false);
+      expect(run).toMatchObject({ status: 'completed', acceptance: { exitCode: 0 } });
+    } finally {
+      await rm(userHome, { recursive: true, force: true });
+    }
+  });
+
   it('records the run as an error when the sandbox cannot be prepared', async () => {
     const { suite, ledger: l } = await setup();
     const broken: Sandbox = {

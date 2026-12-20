@@ -128,7 +128,7 @@ pnpm monorepo，Node 24，TypeScript，ESM。
 
 ### 规范
 
-- **Issue**：加上 `type:*` 和 `scope:*` 标签，按需加 `priority:*`，归入对应的 milestone（当前是 `v0.1`）。依赖关系写在正文的“依赖”一节。
+- **Issue**：加上 `type:*` 和 `scope:*` 标签，按需加 `priority:*`，归入对应的 milestone（当前是 `v0.2`）。依赖关系写在正文的“依赖”一节。
 - **所有改动都走分支 + PR**，不直接推送 `main`，只用 squash 合并。
 - **分支名**：`<type>/<kebab-case-描述>`，如 `feat/mine-command`、`fix/verify-timeout`。type 与提交类型相同。
 - **提交信息**遵循 Conventional Commits（commitlint 检查）：`<type>(<scope>): <subject>`，英文、小写开头、不加句号，如 `feat(core): add fail-to-pass verification`。

@@ -40,6 +40,25 @@ jobs:
       # so the DOKI_TEST_AGENTS tests stay skipped.
       - run: pnpm check
 
+  # Most users are on macOS: the whole check runs there too, including the seatbelt sandbox tests
+  # (they must when CI is set).
+  check-macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm check
+
   conventions:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
