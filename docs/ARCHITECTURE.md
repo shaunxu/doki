@@ -303,6 +303,18 @@ export default {
 - **构建和发布**时不启用该条件，引用走 `dist/`。
 - 包内相对引用写 `.ts` 后缀（如 `./git.ts`），构建时由 `rewriteRelativeImportExtensions` 改写为 `.js`。
 
+## 打包分发
+
+各个包都是 `private`，不单独发布。给别人安装的是一个 CLI 包：`pnpm pack:cli`（`scripts/pack-cli.js`，不依赖打包工具）先构建，再在临时目录中组装：
+
+- CLI 的 `dist/` 和改写后的 `package.json`：去掉 `private`、脚本和开发依赖，`exports` 只保留指向 `dist/` 的条件，`workspace:` 依赖换成具体版本
+- CLI 在运行时用到的工作区包（从 `dependencies` 递归找出），各自只带 `dist/` 和改写后的 `package.json`，放在 `node_modules/@doki/*` 下，作为 `bundleDependencies` 打进同一个 tarball；安装时只从 npm 获取 `commander` 等外部依赖
+- 根目录的 `README.md` 和 `LICENSE`
+
+产物是 `dist/<包名>-<版本>.tgz`，可用 `npm install -g` 安装。CI 在 Ubuntu 和 macOS 上都运行 `scripts/smoke-cli-package.js`：把 tarball 装到空目录，在新建的 git 仓库中运行 `doki --version`、`doki doctor`、`doki init`。是否发布到 npm、用什么包名还未决定，目前沿用 `apps/cli` 的 `@doki/cli`。
+
+`doki doctor` 最后给出下一步（`next`，`--json` 中为 `next` 数组，逻辑在 CLI 的 `next-steps.ts`）：先列出本机缺少的东西（git 仓库和提交历史、已安装的宿主、本平台可用的隔离器），再给出工作流中第一个还没完成的步骤：`init` → `mine` 和 `suite` → `run` → `baseline set` → 换配置 `run`、`regress`、`report`。
+
 ## 测试
 
 ### 分层
@@ -337,6 +349,8 @@ export default {
 | `pnpm typecheck` | 类型检查，包括测试代码 |
 | `pnpm check` | 类型检查 + 测试 + 构建，提交前运行 |
 | `pnpm clean` | 清理构建产物 |
+| `pnpm pack:cli` | 构建并打包可独立安装的 CLI，输出 `dist/doki-cli-<版本>.tgz`，见“打包分发” |
+| `pnpm smoke:cli <tarball>` | 把打包结果装到空目录，在临时仓库中试运行 |
 
 CI：`.github/workflows/ci.yml` 在每次推送和 PR 时运行 `pnpm check`；PR 还会检查分支名、提交信息和 PR 标题，规范见 `CONTRIBUTING.md`。
 

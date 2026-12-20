@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { Command } from 'commander';
 import { CORE_VERSION, createDoki } from '@doki/core';
-import type { Sandbox } from '@doki/core';
+import type { Doki, Sandbox } from '@doki/core';
 import type { AgentAdapter } from '@doki/schema';
 import { builtinAdapters } from './adapters.ts';
 import { registerInit } from './commands/init.ts';
@@ -13,10 +13,23 @@ import { registerMine } from './commands/mine.ts';
 import { registerRun } from './commands/run.ts';
 import { registerSuite } from './commands/suite.ts';
 import type { CliIO } from './context.ts';
+import { nextSteps, type Progress } from './next-steps.ts';
 
 export type { CliIO } from './context.ts';
 
 export const CLI_VERSION = '0.0.0';
+
+const NOTHING_YET: Pick<Progress, 'config' | 'suites' | 'report'> = { config: { found: false }, suites: [], report: { generatedAt: '', suites: [] } };
+
+/** How far this repository has come: config, suites, runs and baselines. */
+async function ledgerProgress(doki: Doki): Promise<Pick<Progress, 'config' | 'suites' | 'report'>> {
+  try {
+    const config = await doki.projectConfig();
+    return { config: { found: config !== undefined }, suites: doki.listSuites(), report: doki.reportData() };
+  } catch (error) {
+    return { ...NOTHING_YET, config: { found: true, error: (error as Error).message } };
+  }
+}
 
 export interface CliDeps {
   io?: Partial<CliIO>;
@@ -65,7 +78,9 @@ export function createProgram(deps: CliDeps = {}): Command {
     .action(async (opts: { repo: string; json?: boolean }) => {
       const doki = createDoki({ repo: opts.repo, adapters, ...(sandboxes ? { sandboxes } : {}) });
       const [repo, agents, sandboxStatus] = await Promise.all([doki.repoInfo(), doki.detectAgents(), doki.checkSandboxes()]);
-      const report = { cliVersion: CLI_VERSION, coreVersion: CORE_VERSION, repo, agents, sandboxes: sandboxStatus };
+      const ledger = repo.isGitRepo && repo.head ? await ledgerProgress(doki) : NOTHING_YET;
+      const next = nextSteps({ repo, agents, sandboxes: sandboxStatus, platform: process.platform, ...ledger });
+      const report = { cliVersion: CLI_VERSION, coreVersion: CORE_VERSION, repo, agents, sandboxes: sandboxStatus, next };
 
       if (opts.json) {
         io.out(JSON.stringify(report, null, 2));
@@ -86,6 +101,7 @@ export function createProgram(deps: CliDeps = {}): Command {
         io.out(`sandbox ${sandbox.kind.padEnd(11)} ${status}`);
       }
       if (sandboxStatus.length === 0) io.out('sandbox none available yet: agents run directly on this machine');
+      for (const [i, step] of next.entries()) io.out(`${i === 0 ? 'next' : '    '}   ${step}`);
     });
 
   registerInit(program, { io, adapters });

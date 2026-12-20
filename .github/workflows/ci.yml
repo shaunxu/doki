@@ -40,6 +40,10 @@ jobs:
       # so the DOKI_TEST_AGENTS tests stay skipped.
       - run: pnpm check
 
+      # What users install: pack the CLI, install the tarball into an empty prefix and run it.
+      - name: Pack and install the CLI
+        run: node scripts/smoke-cli-package.js "$(node scripts/pack-cli.js)"
+
   # Most users are on macOS: the whole check runs there too, including the seatbelt sandbox tests
   # (they must when CI is set).
   check-macos:
@@ -58,6 +62,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm check
+
+      - name: Pack and install the CLI
+        run: node scripts/smoke-cli-package.js "$(node scripts/pack-cli.js)"
 
   conventions:
     if: github.event_name == 'pull_request'

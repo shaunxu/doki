@@ -37,6 +37,13 @@ describe('doki doctor', () => {
     expect(text).toContain('git ✓');
     expect(text).toMatch(/agent {2}Fake Agent +✓/);
     expect(text).toContain('sandbox none available yet');
+    // A fresh repository: the next step is to set doki up.
+    expect(text).toMatch(/^next +doki init/m);
+  });
+
+  it('includes the next steps in the JSON report', async () => {
+    const report = JSON.parse(await doctor(['--json']));
+    expect(report.next).toEqual([expect.stringMatching(/^doki init/)]);
   });
 
   it('shows which sandboxes work here and which one auto picks', async () => {
