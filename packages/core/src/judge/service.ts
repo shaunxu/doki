@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Run, Verdict } from '@doki/schema';
 import { findCheatingSigns, secretsOf, type Secrets } from './cheating.ts';
@@ -33,12 +33,22 @@ export function withCountsFromLogs(run: Run, dir: string): Run {
 }
 
 /** Checks the agent output of a run recorded before doki looked for cheating. Only for judging, like the counts. */
+function realOrSelf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
 export function withCheatingFromLog(run: Run, dir: string, secrets: Secrets | undefined): Run {
   if (run.cheating !== undefined || !secrets || !run.artifacts.trace) return run;
   const output = readText(join(dir, run.artifacts.trace));
   if (output === undefined) return run;
   // A working copy kept with --keep-worktrees lives in the run directory; the agent saw it as its own.
-  const own = { ...secrets, ownPaths: [...(secrets.ownPaths ?? []), join(dir, 'worktree')] };
+  // Both as given and as the agent saw it (process.cwd() is the real path: /private/var/… on macOS).
+  const worktrees = [join(dir, 'worktree'), join(realOrSelf(dir), 'worktree')];
+  const own = { ...secrets, ownPaths: [...(secrets.ownPaths ?? []), ...new Set(worktrees)] };
   return { ...run, cheating: findCheatingSigns(output, own) };
 }
 

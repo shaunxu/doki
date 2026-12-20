@@ -1,4 +1,5 @@
 import { bwrapSandbox } from './bwrap.ts';
+import { seatbeltSandbox } from './seatbelt.ts';
 
 /**
  * Sandboxes keep the agent away from the rest of the machine: the source repository, credentials,
@@ -16,8 +17,10 @@ export interface SandboxCommand {
 export interface SandboxSpec {
   /** The run's working copy; the agent may change it. */
   checkout: string;
-  /** The run's private home, prepared by doki, and the path it should appear at inside. */
+  /** The run's private home, prepared by doki, and the path it should appear at inside (`HOME` is set to it). */
   home: { source: string; target: string };
+  /** An empty temporary directory for this run only, removed afterwards; for sandboxes that cannot give the agent its own `/tmp`. */
+  tmp: string;
   /** Toolchain paths (host binary, node, PATH entries) to expose read-only at the same path. */
   readOnly: readonly string[];
   /** The complete environment of the agent process. */
@@ -43,6 +46,11 @@ export interface Sandbox {
   check(): Promise<SandboxCheck>;
   /** Where the working copy appears inside; the agent is started there. */
   workdir(checkout: string): string;
+  /**
+   * Where the private home appears inside. Absent: at the user's home path, so hosts find their files where
+   * they always are; a sandbox that cannot remap paths returns the private home itself.
+   */
+  homePath?(privateHome: string, userHome: string): string;
   wrap(command: SandboxCommand, spec: SandboxSpec): WrappedCommand;
 }
 
@@ -59,7 +67,7 @@ export const noSandbox: Sandbox = {
 };
 
 /** The sandboxes built into doki, in the order `auto` tries them. */
-export const BUILTIN_SANDBOXES: readonly Sandbox[] = [bwrapSandbox];
+export const BUILTIN_SANDBOXES: readonly Sandbox[] = [bwrapSandbox, seatbeltSandbox];
 
 export interface SandboxStatus {
   kind: string;

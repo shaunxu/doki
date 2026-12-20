@@ -8,7 +8,7 @@ Doki 用你自己仓库里的历史 commit 出题，让不同的编码 Agent 配
 
 ## 开发
 
-需要 Node 24 和 pnpm（`corepack enable` 会按 `packageManager` 字段自动获取）。Linux 上 Agent 默认在 bubblewrap 隔离器中运行，需要安装 `bubblewrap`（如 `sudo apt install bubblewrap`），隔离器的测试也依赖它（没有时跳过，CI 中必须通过）；`pnpm dev doctor` 会显示隔离器能否使用。
+需要 Node 24 和 pnpm（`corepack enable` 会按 `packageManager` 字段自动获取）。Agent 默认在隔离器中运行：Linux 上用 bubblewrap，需要安装 `bubblewrap`（如 `sudo apt install bubblewrap`）；macOS 上用系统自带的 seatbelt（`sandbox-exec`），无需安装。隔离器的测试在本机能用时运行（没有时跳过，CI 在 Ubuntu 和 macOS 上都必须通过）；`pnpm dev doctor` 会显示隔离器能否使用。
 
 ```bash
 pnpm install

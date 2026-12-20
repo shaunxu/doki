@@ -1,4 +1,4 @@
-import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -60,7 +60,8 @@ describe('agentEnvironment', () => {
   });
 
   it('recognises the repository through a symlink', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'doki-env-'));
+    // The real path: on macOS the temporary directory itself sits behind a symlink (/var -> /private/var).
+    dir = await realpath(await mkdtemp(join(tmpdir(), 'doki-env-')));
     const link = join(dir, 'link');
     await symlink(dir, link);
     const env = await agentEnvironment({ REAL: `${dir}/x`, VIA_LINK: `${link}/y`, OTHER: '/opt' }, link, cwd);

@@ -11,6 +11,7 @@ import { BWRAP_WORKDIR, bwrapArgs, bwrapSandbox } from './bwrap.ts';
 const spec = {
   checkout: '/tmp/doki-run-abc',
   home: { source: '/tmp/doki-home-xyz', target: '/home/user' },
+  tmp: '/tmp/doki-tmp-xyz',
   readOnly: ['/home/user/.nvm/versions/node/v24', '/usr/local/bin', '/home/user/.local/bin'],
   env: { PATH: '/usr/bin' },
 };
@@ -37,14 +38,14 @@ describe('bwrapArgs', () => {
   });
 });
 
-// Runs wherever bubblewrap works; CI installs it, so there it must.
+// Runs wherever bubblewrap works; the Linux CI job installs it, so there it must.
 const usable = (await bwrapSandbox.check()).available;
 const addV1 = 'module.exports = (a, b) => a - b;\n';
 const addV2 = 'module.exports = (a, b) => a + b;\n';
 const addTest = "if (require('../src/add.cjs')(1, 2) !== 3) { console.error('wrong sum'); process.exit(1); }\n";
 const config: AgentConfig = { id: 'fake-default', adapter: 'fake' };
 
-describe.runIf(usable || process.env.CI)('bwrap sandbox', () => {
+describe.runIf(usable || (process.env.CI && process.platform === 'linux'))('bwrap sandbox', () => {
   let repo: TempRepo | undefined;
   let ledger: Ledger | undefined;
   let scratch: string | undefined;

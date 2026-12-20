@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
@@ -40,10 +40,14 @@ describe('preparePrivateHome', () => {
       expect(JSON.parse(await readFile(join(home.dir, '.tool.json'), 'utf8'))).toEqual({ account: 'me' });
       expect(existsSync(join(home.dir, '.tool/broken.json'))).toBe(false);
       expect(existsSync(join(home.dir, '.ssh'))).toBe(false);
+      // A temporary directory of its own, outside the home.
+      expect(readdirSync(home.tmp)).toEqual([]);
+      expect(home.tmp.startsWith(home.dir)).toBe(false);
     } finally {
       await home.finish();
     }
     expect(existsSync(home.dir)).toBe(false);
+    expect(existsSync(home.tmp)).toBe(false);
   });
 
   it('keeps the rows of the declared tables of a database and empties the rest', async () => {
