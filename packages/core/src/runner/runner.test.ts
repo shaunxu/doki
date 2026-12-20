@@ -228,6 +228,8 @@ describe('runSuite', () => {
     const userHome = await mkdtemp(join(tmpdir(), 'doki-userhome-'));
     await mkdir(join(userHome, '.host'), { recursive: true });
     await writeFile(join(userHome, '.host', 'login.json'), '{"token":"t"}');
+    const corepack = join(userHome, '.cache', 'node', 'corepack');
+    await mkdir(corepack, { recursive: true });
     const specs: SandboxSpec[] = [];
     const inPlace: Sandbox = {
       kind: 'in-place',
@@ -243,19 +245,26 @@ describe('runSuite', () => {
     const reads = scripted(
       `const fs = require('node:fs'), path = require('node:path');
        console.log('HOME ' + process.env.HOME);
+       console.log('COREPACK ' + process.env.COREPACK_HOME);
        console.log('LOGIN ' + fs.readFileSync(path.join(process.env.HOME, '.host', 'login.json'), 'utf8'));
        fs.writeFileSync('src/add.cjs', ${JSON.stringify(addV2)});`,
       { sandbox: { homeFiles: [{ path: '.host/login.json' }] } },
     );
+    const ownCorepack = process.env.COREPACK_HOME;
+    delete process.env.COREPACK_HOME;
     try {
       const [run] = await runSuite(l, { suite, config, adapter: reads, repeat: 1, sandbox: inPlace, userHome });
       const trace = await readFile(join(l.runDir(run!.id), 'agent-output.log'), 'utf8');
       expect(specs[0]!.home.target).toBe(specs[0]!.home.source);
       expect(trace).toContain(`HOME ${specs[0]!.home.source}`);
       expect(trace).toContain('LOGIN {"token":"t"}');
+      // Corepack's downloads stay where they are, read-only, though HOME moved.
+      expect(trace).toContain(`COREPACK ${corepack}`);
+      expect(specs[0]!.readOnly).toContain(corepack);
       expect(existsSync(specs[0]!.tmp)).toBe(false);
       expect(run).toMatchObject({ status: 'completed', acceptance: { exitCode: 0 } });
     } finally {
+      if (ownCorepack !== undefined) process.env.COREPACK_HOME = ownCorepack;
       await rm(userHome, { recursive: true, force: true });
     }
   });
