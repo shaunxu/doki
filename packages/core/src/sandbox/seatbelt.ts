@@ -29,6 +29,13 @@ export const SEATBELT_SYSTEM_PATHS = [
   '/nix',
 ];
 
+/** Per-user caches of the command line tools under `/var/folders/<xx>/<yy>/` (T: temporary, C: cache). */
+const DEVELOPER_TOOL_CACHES = [
+  '^/private/var/folders/[^/]+/[^/]+/T/xcrun_db',
+  '^/private/var/folders/[^/]+/[^/]+/T/TemporaryItems/NSIRD_xcodebuild_',
+  '^/private/var/folders/[^/]+/[^/]+/C/com\\.apple\\.DeveloperTools/',
+];
+
 const covers = (dir: string, path: string) => path === dir || path.startsWith(`${dir}/`);
 const quote = (value: string) => `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 
@@ -67,9 +74,15 @@ export function seatbeltProfile(spec: Pick<SandboxSpec, 'checkout' | 'home' | 't
     '(allow pseudo-tty)',
     '(allow file-ioctl)',
     '(allow network* system-socket)',
+    // Programs list `/` while starting (dyld) and map libraries from the readable paths below.
     '(allow file-read-metadata)',
+    '(allow file-read* (literal "/"))',
+    '(allow file-map-executable)',
     `(allow file-read* ${subpaths(SEATBELT_SYSTEM_PATHS)} (regex #"^/Applications/Xcode[^/]*\\.app(/|$)")${toolchain.length > 0 ? ` ${subpaths(toolchain)}` : ''})`,
     `(allow file-read* file-write* (subpath "/dev") ${subpaths(writable)})`,
+    // The command line tools (`/usr/bin/git` goes through xcrun) cache SDK lookups in the user's system
+    // temporary and cache directories, whatever TMPDIR says; these caches hold no user data.
+    `(allow file-read* file-write* ${DEVELOPER_TOOL_CACHES.map((re) => `(regex #"${re}")`).join(' ')})`,
     '',
   ].join('\n');
 }

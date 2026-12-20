@@ -212,11 +212,11 @@ doki/
 **seatbelt**（macOS，`auto` 的默认选择）：用系统自带的 `sandbox-exec`，不需要安装任何东西。`seatbeltProfile` 生成的 SBPL 策略默认拒绝一切，只允许：
 - 启动程序及其所需的系统服务（mach、sysctl 读取、IPC 等），只能向同一隔离器内的进程发信号、查看其信息；网络（供模型调用）。
 - 读取文件元数据（让路径能正常解析）；读取系统目录（`/System`、`/usr`、`/bin`、`/sbin`、`/Library`、`/private/etc`、时区、DNS 配置、Xcode 开发者目录、Homebrew、MacPorts、Nix）和工具链路径。
-- 读写工作副本、私有 home、本次 Run 的临时目录（设为 `TMPDIR`）和 `/dev`。seatbelt 按真实路径匹配，策略中同时写入给定路径和真实路径（`/var/folders/…` 实为 `/private/var/folders/…`）。
+- 读写工作副本、私有 home、本次 Run 的临时目录（设为 `TMPDIR`）和 `/dev`；另外允许命令行工具（`/usr/bin/git` 经由 xcrun）读写它们在系统用户临时目录、缓存目录中的 SDK 查找缓存（不随 `TMPDIR` 改变，不含用户数据）。启动时需要读取根目录 `/` 本身（只能列出顶层目录名）。seatbelt 按真实路径匹配，策略中同时写入给定路径和真实路径（`/var/folders/…` 实为 `/private/var/folders/…`）。
 
-与 bubblewrap 的差别：seatbelt 不能重映射路径，Agent 在真实路径的工作副本中工作（不是 `/work`），`HOME` 是私有 home 的真实路径；被拒绝的路径仍然存在（`stat` 能看到，读取、列目录、写入时报错）；无法隐藏其他进程；没有独立的 `/tmp`，Agent 应使用 `TMPDIR`。`check()` 用完整策略试跑一次，失败时（如 doki 本身运行在另一个隔离器中，seatbelt 不能嵌套）给出原因。
+与 bubblewrap 的差别：seatbelt 不能重映射路径，Agent 在真实路径的工作副本中工作（不是 `/work`），`HOME` 是私有 home 的真实路径；被拒绝的路径仍然存在（`stat` 能看到，读取、列目录、写入时报错）；无法从内核层面隐藏其他进程（不过 `ps` 这类 setuid 程序在 seatbelt 中无法执行）；没有独立的 `/tmp`，Agent 应使用 `TMPDIR`。`check()` 用完整策略试跑一次，失败时（如 doki 本身运行在另一个隔离器中，seatbelt 不能嵌套）给出原因。
 
-测试：`seatbeltProfile` 的单元测试；集成测试在 seatbelt 可用时运行（CI 的 macOS 任务要求必须通过），让 fakeAdapter 尝试读取源仓库、未声明的 `gh` 凭证、其他 Run 留下的文件和向工作副本外写入，同时确认声明的登录文件可读、`TMPDIR` 可写、shell 可用、改动代码后验收测试正常通过。CI 在 Ubuntu 和 macOS 上都运行完整的 `pnpm check`。
+测试：`seatbeltProfile` 的单元测试；集成测试在 seatbelt 可用时运行（CI 的 macOS 任务要求必须通过），让 fakeAdapter 尝试读取源仓库、未声明的 `gh` 凭证、其他 Run 留下的文件和向工作副本外写入，同时确认声明的登录文件可读、`TMPDIR` 可写、shell 可用、改动代码后验收测试正常通过。CI 在 Ubuntu 和 macOS 上都运行完整的 `pnpm check`，macOS 任务也让其他测试覆盖到 macOS 的路径差异（临时目录在 `/var` → `/private/var` 符号链接之后）。
 
 Docker（#46）另有 Issue。
 

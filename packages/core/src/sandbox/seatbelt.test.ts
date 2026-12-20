@@ -33,7 +33,10 @@ describe('seatbeltProfile', () => {
     expect(writable).toContain('(subpath "/tmp/doki-home-xyz/tmp")');
     expect(writable).toContain('(subpath "/dev")');
     expect(writable).not.toContain('nvm');
-    expect(profile.match(/file-write/g)).toHaveLength(1);
+    // Besides that, only the command line tools' caches.
+    const others = profile.split('\n').filter((line) => line.includes('file-write') && line !== writable);
+    expect(others).toHaveLength(1);
+    expect(others[0]).toMatch(/^\(allow file-read\* file-write\* (\(regex #"\^\/private\/var\/folders\/[^"]+"\) ?)+\)$/);
   });
 
   it('lets it read the system and the toolchain, quoting paths', () => {
