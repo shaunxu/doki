@@ -42,6 +42,7 @@ describe('nextSteps', () => {
 
   it('walks through the workflow: init, mine, run, baseline, compare', () => {
     expect(at({ config: { found: true, error: 'bad testCommand' } })).toEqual(['fix doki.config: bad testCommand']);
+    expect(at({ ledgerError: 'v1.json: tasks must be an array' })).toEqual(['fix the ledger in .doki/: v1.json: tasks must be an array']);
     expect(at({ config: { found: false } })[0]).toMatch(/^doki init/);
     expect(at({ suites: [] })[0]).toMatch(/^doki mine/);
     expect(at({})[0]).toMatch(/^doki run --suite bugfix --config <id>/);

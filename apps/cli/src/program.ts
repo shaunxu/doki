@@ -19,15 +19,22 @@ export type { CliIO } from './context.ts';
 
 export const CLI_VERSION = '0.0.0';
 
-const NOTHING_YET: Pick<Progress, 'config' | 'suites' | 'report'> = { config: { found: false }, suites: [], report: { generatedAt: '', suites: [] } };
+type LedgerProgress = Pick<Progress, 'config' | 'ledgerError' | 'suites' | 'report'>;
+
+const NOTHING_YET: LedgerProgress = { config: { found: false }, suites: [], report: { generatedAt: '', suites: [] } };
 
 /** How far this repository has come: config, suites, runs and baselines. */
-async function ledgerProgress(doki: Doki): Promise<Pick<Progress, 'config' | 'suites' | 'report'>> {
+async function ledgerProgress(doki: Doki): Promise<LedgerProgress> {
+  let config: LedgerProgress['config'];
   try {
-    const config = await doki.projectConfig();
-    return { config: { found: config !== undefined }, suites: doki.listSuites(), report: doki.reportData() };
+    config = { found: (await doki.projectConfig()) !== undefined };
   } catch (error) {
     return { ...NOTHING_YET, config: { found: true, error: (error as Error).message } };
+  }
+  try {
+    return { config, suites: doki.listSuites(), report: doki.reportData() };
+  } catch (error) {
+    return { ...NOTHING_YET, config, ledgerError: (error as Error).message };
   }
 }
 

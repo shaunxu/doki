@@ -8,6 +8,8 @@ export interface Progress {
   platform: string;
   /** Whether doki.config exists, or why it cannot be read. */
   config: { found: boolean; error?: string };
+  /** Why the ledger in .doki/ cannot be read, when it cannot. */
+  ledgerError?: string;
   suites: readonly { name: string; version: number; taskCount: number }[];
   report: ReportData;
 }
@@ -29,6 +31,7 @@ export function nextSteps(p: Progress): string[] {
     steps.push(`make a sandbox work (${fix.join('; ')}), or run agents with --sandbox none`);
   }
   if (p.config.error) return [...steps, `fix doki.config: ${p.config.error}`];
+  if (p.ledgerError) return [...steps, `fix the ledger in .doki/: ${p.ledgerError}`];
   if (!p.config.found) return [...steps, 'doki init   (creates .doki/ and doki.config; set the test command there)'];
   if (p.suites.length === 0) {
     return [...steps, 'doki mine --verify   (find past commits that can become tasks), then doki suite draft, doki suite review and doki suite save <name>'];
