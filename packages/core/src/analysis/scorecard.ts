@@ -1,4 +1,4 @@
-import type { Aggregate, Run, Scorecard, Task, TaskScore, Verdict } from '@doki/schema';
+import type { Aggregate, Run, RunSummary, Scorecard, Task, TaskScore, Verdict } from '@doki/schema';
 
 export type { Aggregate, Scorecard, TaskScore } from '@doki/schema';
 
@@ -35,6 +35,21 @@ export function aggregate(results: readonly RunResult[]): Aggregate {
   };
 }
 
+export function runSummary({ run, verdict }: RunResult): RunSummary {
+  const { costUsd, casePassRate } = verdict.metrics;
+  return {
+    runId: run.id,
+    attempt: run.attempt,
+    outcome: verdict.outcome,
+    failures: verdict.failures,
+    warnings: verdict.warnings.map((w) => w.code),
+    durationMs: verdict.metrics.durationMs,
+    ...(costUsd !== undefined ? { costUsd } : {}),
+    ...(casePassRate !== undefined ? { casePassRate } : {}),
+    artifacts: run.artifacts,
+  };
+}
+
 export function taskScores(results: readonly RunResult[]): TaskScore[] {
   const byTask = new Map<string, RunResult[]>();
   for (const r of results) byTask.set(r.task.id, [...(byTask.get(r.task.id) ?? []), r]);
@@ -50,6 +65,7 @@ export function taskScores(results: readonly RunResult[]): TaskScore[] {
       passedRuns: a.passedRuns,
       passRate: a.passRate,
       ...(a.avgCasePassRate !== undefined ? { avgCasePassRate: a.avgCasePassRate } : {}),
+      results: [...rs].sort((x, y) => x.run.attempt - y.run.attempt).map(runSummary),
     };
   });
 }

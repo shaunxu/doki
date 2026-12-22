@@ -51,11 +51,14 @@ describe('doki report', () => {
     const html = readFileSync(path, 'utf8');
     expect(html).toContain('<h2>math@v1</h2>');
     expect(html).toMatch(/<th>a<\/th><th>b<\/th>/);
+    // Runs are linked relative to the report, which lives in .doki/ by default.
+    expect(html).toMatch(/href="runs\/[^/"]+\/diff\.patch"/);
 
     const json = JSON.parse((await doki(['report', '--suite', 'math@v1', '--json'])).out);
     expect(json.suites[0].scorecards.map((c: { configId: string }) => c.configId)).toEqual(['a', 'b']);
     expect(json.suites[0].scorecards[0].overall).toMatchObject({ passRate: 1, scoredRuns: 1 });
 
     expect((await doki(['report', '--out', 'out/r.html'])).out).toBe('Wrote out/r.html (1 suite version(s), 2 config(s))');
+    expect(readFileSync(join(repo.path, 'out', 'r.html'), 'utf8')).toMatch(/href="\.\.\/\.doki\/runs\/[^/"]+\/diff\.patch"/);
   });
 });

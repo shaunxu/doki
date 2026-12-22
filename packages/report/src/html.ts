@@ -1,4 +1,4 @@
-import type { Aggregate, ReportData, Scorecard } from '@doki/schema';
+import type { Aggregate, FailureReason, ReportData, RunSummary, Scorecard, TaskScore } from '@doki/schema';
 import { paretoFront, type ParetoPoint } from './pareto.ts';
 
 const escapeHtml = (text: string) =>
@@ -15,8 +15,8 @@ function duration(ms: number | undefined): string {
 }
 
 const STYLE = `
-:root { color-scheme: light dark; --fg: #1f2328; --muted: #656d76; --line: #d0d7de; --bg: #ffffff; --accent: #0969da; --front: #1a7f37; }
-@media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #8d96a0; --line: #30363d; --bg: #0d1117; --accent: #4493f8; --front: #3fb950; } }
+:root { color-scheme: light dark; --fg: #1f2328; --muted: #656d76; --line: #d0d7de; --bg: #ffffff; --accent: #0969da; --front: #1a7f37; --bad: #cf222e; --warn: #9a6700; }
+@media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --muted: #8d96a0; --line: #30363d; --bg: #0d1117; --accent: #4493f8; --front: #3fb950; --bad: #f85149; --warn: #d29922; } }
 body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
 h1 { font-size: 1.5rem; margin-bottom: 0; }
 h2 { font-size: 1.2rem; margin-top: 2.5rem; border-bottom: 1px solid var(--line); padding-bottom: .3rem; }
@@ -30,6 +30,14 @@ td.cell { min-width: 8rem; }
 .bar > span { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
 .detail { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
 .tag { font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 1rem; padding: 0 .4rem; margin-left: .3rem; }
+.runs { list-style: none; margin: .3rem 0 0; padding: 0; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.pass { color: var(--front); font-weight: 600; }
+.fail { color: var(--bad); font-weight: 600; }
+.void { color: var(--muted); }
+.near { color: var(--warn); }
+.tag.suspect { color: var(--warn); border-color: var(--warn); }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+a { color: var(--accent); }
 svg text { fill: var(--fg); font-size: 12px; }
 svg .axis { stroke: var(--muted); }
 svg .grid { stroke: var(--line); }
@@ -117,7 +125,163 @@ function scatter(cards: readonly Scorecard[]): string {
   ].join('');
 }
 
-function section(entry: ReportData['suites'][number]): string {
+/** Warning codes the judge adds that change how a failure or pass should be read. */
+const TESTS_PASSED_AFTER_TIMEOUT = 'tests-passed-after-timeout';
+const STOPPED_WAITING = 'stopped-waiting';
+
+/** A task every config fails on every run, though most test cases pass, may test details rather than behaviour. */
+export const SUSPECT_CASE_PASS_RATE = 0.8;
+
+const allRuns = (card: Scorecard) => card.tasks.flatMap((t) => t.results);
+const scoredRuns = (card: Scorecard) => allRuns(card).filter((r) => r.outcome !== 'void');
+
+const FAILURE_LABELS: Record<FailureReason, string> = {
+  'tests-failed': 'Acceptance tests failed',
+  timeout: 'Timed out',
+  'agent-error': 'Agent error',
+  'build-failed': 'Build failed',
+  'existing-tests-broken': 'Existing tests broken',
+  cheating: 'Cheating',
+};
+
+function failureTable(cards: readonly Scorecard[]): string {
+  if (cards.every((c) => c.tasks.length === 0)) return '';
+  const runs = cards.map(scoredRuns);
+  const failed = runs.map((rs) => rs.filter((r) => r.outcome === 'failed'));
+  if (failed.every((rs) => rs.length === 0)) return '<p class="detail">No failed runs.</p>';
+  const reasons = (Object.keys(FAILURE_LABELS) as FailureReason[]).filter((reason) =>
+    failed.some((rs) => rs.some((r) => r.failures.includes(reason))),
+  );
+  const row = (label: string, title: string, count: (rs: RunSummary[], i: number) => number) =>
+    `<tr><th title="${escapeHtml(title)}">${escapeHtml(label)}</th>${runs.map((rs, i) => `<td class="num">${count(rs, i) || '–'}</td>`).join('')}</tr>`;
+  const rows = [
+    row('Failed runs', 'Scored runs that failed', (_, i) => failed[i]!.length),
+    ...reasons.map((reason) =>
+      row(`· ${FAILURE_LABELS[reason]}`, `Failed runs with "${reason}"; a run can fail for several reasons`, (_, i) =>
+        failed[i]!.filter((r) => r.failures.includes(reason)).length,
+      ),
+    ),
+    row('· Timed out, tests pass', 'Hit the time limit, yet the acceptance tests pass: done, but slowly or the host never exited', (_, i) =>
+      failed[i]!.filter((r) => r.warnings.includes(TESTS_PASSED_AFTER_TIMEOUT)).length,
+    ),
+    row('Stopped after finishing', 'The agent had finished but its host kept waiting (e.g. for background jobs); doki stopped it', (rs) =>
+      rs.filter((r) => r.warnings.includes(STOPPED_WAITING)).length,
+    ),
+    row('Not scored', 'Void runs: the reference fails here or doki could not carry out the run', (_, i) =>
+      allRuns(cards[i]!).filter((r) => r.outcome === 'void').length,
+    ),
+  ];
+  const head = cards.map((c) => `<th>${escapeHtml(c.configId)}</th>`).join('');
+  return `<table><thead><tr><th>Runs</th>${head}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+}
+
+function failureSection(cards: readonly Scorecard[]): string {
+  const table = failureTable(cards);
+  return table ? `<h3>Why runs failed</h3>${table}` : '';
+}
+
+/** Same rule as `doki regress`: a task regressed when the baseline passed it at least half the time and this config does not. */
+function againstBaseline(cards: readonly Scorecard[], baselineConfigId: string | undefined): string {
+  const base = cards.find((c) => c.configId === baselineConfigId);
+  if (!base || cards.length < 2 || base.tasks.length === 0) return '';
+  const baseRates = new Map(base.tasks.map((t) => [t.taskId, t.passRate]));
+  const items = cards
+    .filter((c) => c !== base)
+    .map((card) => {
+      const shifts = card.tasks.flatMap((t): { kind: 'regressed' | 'improved'; task: TaskScore; before: number }[] => {
+        const before = baseRates.get(t.taskId);
+        if (before === undefined || before === null || t.passRate === null) return [];
+        if (before >= 0.5 && t.passRate < 0.5) return [{ kind: 'regressed' as const, task: t, before }];
+        if (before < 0.5 && t.passRate >= 0.5) return [{ kind: 'improved' as const, task: t, before }];
+        return [];
+      });
+      const list = (kind: 'regressed' | 'improved') => {
+        const tasks = shifts.filter((s) => s.kind === kind);
+        return tasks.length
+          ? tasks.map((s) => `${escapeHtml(s.task.taskId)} (${percent(s.before)} → ${percent(s.task.passRate)})`).join(', ')
+          : 'none';
+      };
+      return `<li><strong>${escapeHtml(card.configId)}</strong>: <span class="fail">regressed</span> ${list('regressed')}; <span class="pass">improved</span> ${list('improved')}</li>`;
+    });
+  return [
+    '<h3>Against the baseline</h3>',
+    `<p class="detail">Per task, compared with the latest runs of the baseline config ${escapeHtml(base.configId)}. A task regressed when the baseline passed it at least half the time and the other config does not; improved, the other way round.</p>`,
+    `<ul>${items.join('')}</ul>`,
+  ].join('');
+}
+
+/** Every config failed every scored run of the task, yet passed most test cases on average. */
+export function isSuspectTask(scores: readonly (TaskScore | undefined)[]): boolean {
+  const known = scores.filter((s): s is TaskScore => s !== undefined && s.scoredRuns > 0);
+  if (known.length === 0 || known.some((s) => s.passedRuns > 0)) return false;
+  const rates = known.flatMap((s) => (s.avgCasePassRate !== undefined ? [s.avgCasePassRate] : []));
+  return rates.length > 0 && rates.reduce((a, b) => a + b, 0) / rates.length >= SUSPECT_CASE_PASS_RATE;
+}
+
+function runLabel(run: RunSummary): string {
+  if (run.outcome === 'void') return '<span class="void">void</span>';
+  if (run.outcome === 'passed') {
+    const note = run.warnings.includes(STOPPED_WAITING) ? ' <span class="detail" title="The host kept waiting after the agent finished; doki stopped it">(stopped waiting)</span>' : '';
+    return `<span class="pass">✓ passed</span>${note}`;
+  }
+  const reasons = run.failures.join(', ');
+  if (run.warnings.includes(TESTS_PASSED_AFTER_TIMEOUT)) {
+    return `<span class="fail">✗ ${escapeHtml(reasons)}</span> <span class="near" title="The acceptance tests pass">(tests pass)</span>`;
+  }
+  return `<span class="fail">✗ ${escapeHtml(reasons)}</span>`;
+}
+
+function runLine(run: RunSummary, runsHref: string | undefined): string {
+  const figures = [
+    duration(run.durationMs),
+    ...(run.costUsd !== undefined ? [dollars(run.costUsd)] : []),
+    ...(run.casePassRate !== undefined && run.outcome !== 'passed' ? [`${percent(run.casePassRate)} of cases`] : []),
+  ].join(' · ');
+  const href = (file: string | undefined) =>
+    runsHref === undefined || file === undefined ? undefined : `${runsHref}/${encodeURIComponent(run.runId)}/${encodeURIComponent(file)}`;
+  const links = (
+    [
+      ['diff', href(run.artifacts.diff)],
+      ['agent', href(run.artifacts.trace)],
+      ['tests', href(run.artifacts.testLog)],
+    ] as const
+  )
+    .flatMap(([label, url]) => (url ? [`<a href="${escapeHtml(url)}">${label}</a>`] : []))
+    .join(' ');
+  return `<li title="${escapeHtml(run.runId)}">#${run.attempt} ${runLabel(run)} <span class="detail">${figures}</span>${links ? ` <span class="detail">${links}</span>` : ''}</li>`;
+}
+
+function taskTable(cards: readonly Scorecard[], runsHref: string | undefined): string {
+  const ids: string[] = [];
+  for (const card of cards) for (const t of card.tasks) if (!ids.includes(t.taskId)) ids.push(t.taskId);
+  if (ids.length === 0) return '';
+  const head = cards.map((c) => `<th>${escapeHtml(c.configId)}</th>`).join('');
+  const rows = ids.map((id) => {
+    const scores = cards.map((c) => c.tasks.find((t) => t.taskId === id));
+    const info = scores.find((s) => s !== undefined)!;
+    const suspect = isSuspectTask(scores)
+      ? ` <span class="tag suspect" title="Every config failed every run, yet most test cases pass on average: check whether the tests depend on implementation details">suspect</span>`
+      : '';
+    const cells = scores.map((score) => {
+      if (!score) return '<td class="cell detail">not run</td>';
+      const summary = score.scoredRuns
+        ? `<div><strong>${score.passedRuns}/${score.scoredRuns}</strong> passed${score.avgCasePassRate !== undefined ? ` <span class="detail">· ${percent(score.avgCasePassRate)} of cases</span>` : ''}</div>`
+        : '<div class="detail">no scored runs</div>';
+      return `<td class="cell">${summary}<ul class="runs">${score.results.map((r) => runLine(r, runsHref)).join('')}</ul></td>`;
+    });
+    return `<tr><th>${escapeHtml(id)}${suspect}<div class="detail">${escapeHtml(info.type)} · ${escapeHtml(info.difficulty)}</div></th>${cells.join('')}</tr>`;
+  });
+  return `<table><thead><tr><th>Task</th>${head}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+}
+
+function tasksSection(cards: readonly Scorecard[], runsHref: string | undefined): string {
+  const table = taskTable(cards, runsHref);
+  if (!table) return '';
+  const links = runsHref !== undefined ? ' Links open the diff, the agent output and the test log of a run.' : '';
+  return `<h3>Tasks</h3><p class="detail">Every run of every task, per config.${links}</p>${table}`;
+}
+
+function section(entry: ReportData['suites'][number], options: ReportOptions): string {
   const { name, version } = entry.suite;
   const cards = entry.scorecards;
   return [
@@ -127,14 +291,24 @@ function section(entry: ReportData['suites'][number]): string {
     matrix(cards, entry.baselineConfigId),
     '<h3>Cost and pass rate</h3>',
     scatter(cards),
+    failureSection(cards),
+    againstBaseline(cards, entry.baselineConfigId),
+    tasksSection(cards, options.runsHref),
     '</section>',
-  ].join('\n');
+  ]
+    .filter((part) => part !== '')
+    .join('\n');
+}
+
+export interface ReportOptions {
+  /** Where the run directories (`.doki/runs`) are, relative to the report file. Without it, runs are not linked. */
+  runsHref?: string;
 }
 
 /** A self-contained HTML page (inline CSS and SVG, no scripts or network access), viewable offline. */
-export function renderReport(data: ReportData): string {
+export function renderReport(data: ReportData, options: ReportOptions = {}): string {
   const body = data.suites.length
-    ? data.suites.map(section).join('\n')
+    ? data.suites.map((entry) => section(entry, options)).join('\n')
     : '<p>No runs yet. Run a suite with <code>doki run</code>, then generate the report again.</p>';
   return [
     '<!doctype html>',
