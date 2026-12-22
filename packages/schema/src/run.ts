@@ -104,6 +104,11 @@ export interface Run {
   durationMs: number;
   /** The agent process alone; absent when it never started. */
   agentDurationMs?: number;
+  /**
+   * The agent had finished, but its host kept waiting (e.g. for background jobs) and doki stopped it.
+   * `agentDurationMs` then ends when the agent finished.
+   */
+  stoppedWaiting?: boolean;
   /** Fields below are reported by the host and may be missing for some adapters. */
   tokens?: TokenUsage;
   costUsd?: number;
@@ -154,6 +159,7 @@ export const validateRun = validator<Run>(
     startedAt: isoDate(),
     durationMs: number({ min: 0 }),
     agentDurationMs: optional(number({ min: 0 })),
+    stoppedWaiting: optional(boolean()),
     tokens: optional(
       object<TokenUsage>({
         input: count(),

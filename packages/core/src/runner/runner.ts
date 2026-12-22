@@ -37,6 +37,8 @@ export interface RunSuiteOptions {
   testTimeoutMs?: number;
   /** Setup command time limit. Default 15 minutes. */
   setupTimeoutMs?: number;
+  /** How long a host that signalled the agent is done may keep running before doki stops it. Default 10 s. */
+  stopGraceMs?: number;
   /** Shell command that builds the project, run after the agent (and on the reference). */
   buildCommand?: string;
   /** Shell command that runs the project's existing tests, run after the agent (and on the reference). */
@@ -339,6 +341,8 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
     let status: RunStatus;
     let exitCode: number | undefined;
     let agentDurationMs: number | undefined;
+    let stoppedWaiting = false;
+    const isDoneLine = ctx.adapter.isDoneLine?.bind(ctx.adapter);
     try {
       const agent = await runCommand(prepared.command.command, prepared.command.args, {
         cwd: prepared.command.cwd,
@@ -346,11 +350,15 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
         baseEnv: prepared.command.env,
         timeoutMs: ctx.agentTimeoutMs ?? 30 * MINUTE,
         outputFile: artifact(RUN_ARTIFACTS.trace),
+        ...(isDoneLine ? { stopWhen: isDoneLine } : {}),
+        ...(ctx.stopGraceMs !== undefined ? { stopGraceMs: ctx.stopGraceMs } : {}),
         ...signal,
       });
       ctx.signal?.throwIfAborted();
-      status = agent.timedOut ? 'timeout' : agent.exitCode === 0 ? 'completed' : 'failed';
-      agentDurationMs = agent.durationMs;
+      // A host stopped while it only waited on leftovers finished its work: judge it like a clean exit.
+      stoppedWaiting = agent.stopped;
+      status = agent.timedOut ? 'timeout' : agent.stopped || agent.exitCode === 0 ? 'completed' : 'failed';
+      agentDurationMs = agent.stopped && agent.doneAtMs !== undefined ? agent.doneAtMs : agent.durationMs;
       if (agent.exitCode !== null) exitCode = agent.exitCode;
     } catch (error) {
       if (ctx.signal?.aborted) throw error;
@@ -400,6 +408,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
     return finish(status, {
       ...(exitCode !== undefined ? { exitCode } : {}),
       ...(agentDurationMs !== undefined ? { agentDurationMs } : {}),
+      ...(stoppedWaiting ? { stoppedWaiting } : {}),
       ...reportedMetrics(reported),
       ...(cheating ? { cheating } : {}),
       acceptance: { exitCode: tests.exitCode, timedOut: tests.timedOut, durationMs: tests.durationMs, ...casesOf(tests.output) },

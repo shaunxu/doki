@@ -97,6 +97,21 @@ export function parseOpenCodeOutput(output: string): AgentOutputSummary | undefi
 }
 
 /**
+ * OpenCode prints `background_wait` after the agent's final answer when shell jobs it started in the background
+ * are still running, and then waits for them before exiting. Nothing reads their output any more, so the run is
+ * done at that point.
+ */
+export function isOpenCodeDoneLine(line: string): boolean {
+  const text = line.trim();
+  if (!text.startsWith('{') || !text.includes('background_wait')) return false;
+  try {
+    return (JSON.parse(text) as RunEvent).type === 'background_wait';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * What OpenCode needs in a sandbox. OpenCode v2 keeps provider logins in its database next to every past
  * session, so the copy keeps the login and catalog tables and empties the rest (sessions, projects, history).
  */
@@ -139,6 +154,7 @@ export const openCodeAdapter: AgentAdapter = {
     return { command: 'opencode', args, cwd, env: { OPENCODE_CONFIG_CONTENT: NO_WEB_SEARCH_CONFIG } };
   },
   parseOutput: parseOpenCodeOutput,
+  isDoneLine: isOpenCodeDoneLine,
   sandbox: OPENCODE_SANDBOX,
   parseVersion: (output) => /\d+\.\d+\.\d+(?:[-+][\w.]+)?/.exec(output)?.[0],
 };

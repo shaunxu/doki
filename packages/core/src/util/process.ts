@@ -2,9 +2,13 @@ import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 
 export interface ShellResult {
-  /** null when the process was killed (timeout or abort). */
+  /** null when the process was killed (timeout, abort or `stopWhen`). */
   exitCode: number | null;
   timedOut: boolean;
+  /** `stopWhen` matched and the process was still running after the grace period, so it was killed. */
+  stopped: boolean;
+  /** Milliseconds from the start until the line that matched `stopWhen`; absent when none matched. */
+  doneAtMs?: number;
   durationMs: number;
   /** Combined stdout and stderr, truncated from the front to `maxOutput` characters. */
   output: string;
@@ -22,6 +26,13 @@ export interface ShellOptions {
   maxOutput?: number;
   /** Also write the complete output to this file. */
   outputFile?: string;
+  /**
+   * Called with each complete output line. Once it returns true the process has done its work: it gets
+   * `stopGraceMs` to exit on its own, then its process group is killed.
+   */
+  stopWhen?: (line: string) => boolean;
+  /** Default 10 seconds. */
+  stopGraceMs?: number;
 }
 
 /**
@@ -50,14 +61,9 @@ export function runCommand(command: string, args: readonly string[], options: Sh
     });
     let output = '';
     let timedOut = false;
-    const append = (chunk: Buffer) => {
-      file?.write(chunk);
-      output += chunk.toString();
-      if (output.length > 2 * max) output = output.slice(-max);
-    };
-    child.stdout.on('data', append);
-    child.stderr.on('data', append);
-
+    let stopped = false;
+    let doneAtMs: number | undefined;
+    let graceTimer: ReturnType<typeof setTimeout> | undefined;
     const killGroup = () => {
       try {
         if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
@@ -65,10 +71,37 @@ export function runCommand(command: string, args: readonly string[], options: Sh
         // already gone
       }
     };
+    const pending = { stdout: '', stderr: '' };
+    const watchLines = (stream: 'stdout' | 'stderr', text: string) => {
+      const stopWhen = options.stopWhen;
+      if (!stopWhen || doneAtMs !== undefined) return;
+      const lines = (pending[stream] + text).split('\n');
+      pending[stream] = lines.pop() ?? '';
+      // A line without a newline can grow without bound; past the output limit it cannot be a signal worth keeping.
+      if (pending[stream].length > max) pending[stream] = '';
+      if (!lines.some((line) => stopWhen(line))) return;
+      doneAtMs = Math.round(performance.now() - started);
+      graceTimer = setTimeout(() => {
+        stopped = true;
+        killGroup();
+      }, options.stopGraceMs ?? 10_000);
+    };
+    const append = (stream: 'stdout' | 'stderr') => (chunk: Buffer) => {
+      file?.write(chunk);
+      const text = chunk.toString();
+      output += text;
+      if (output.length > 2 * max) output = output.slice(-max);
+      watchLines(stream, text);
+    };
+    child.stdout.on('data', append('stdout'));
+    child.stderr.on('data', append('stderr'));
+
     const timer =
       options.timeoutMs !== undefined
         ? setTimeout(() => {
-            timedOut = true;
+            // Done before the limit: only the grace period ran over.
+            if (doneAtMs !== undefined) stopped = true;
+            else timedOut = true;
             killGroup();
           }, options.timeoutMs)
         : undefined;
@@ -77,16 +110,20 @@ export function runCommand(command: string, args: readonly string[], options: Sh
 
     child.on('error', (error) => {
       clearTimeout(timer);
+      clearTimeout(graceTimer);
       options.signal?.removeEventListener('abort', onAbort);
       void closeFile().then(() => reject(error));
     });
     child.on('close', async (code) => {
       clearTimeout(timer);
+      clearTimeout(graceTimer);
       options.signal?.removeEventListener('abort', onAbort);
       await closeFile();
       resolve({
-        exitCode: timedOut || options.signal?.aborted ? null : code,
+        exitCode: timedOut || stopped || options.signal?.aborted ? null : code,
         timedOut,
+        stopped,
+        ...(doneAtMs !== undefined ? { doneAtMs } : {}),
         durationMs: Math.round(performance.now() - started),
         output: output.length > max ? output.slice(-max) : output,
       });

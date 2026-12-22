@@ -41,6 +41,10 @@ function casePassRateOf(run: Run): { casePassRate?: number } {
  *   (only judged when the acceptance tests pass, since the regression run includes them)
  * Layer 2a: `cheating` when the agent's output shows it reached for the answer outside its checkout.
  * A build or regression check that also fails on the reference cannot blame the agent: it becomes a warning.
+ *
+ * Warnings that explain a result: `stopped-waiting` when doki stopped a host that only waited on leftovers after
+ * the agent finished, and `tests-passed-after-timeout` when a run that hit its time limit still passes its
+ * acceptance tests (the work was done, but too slowly or the host never exited).
  */
 export function judgeRun(run: Run): Verdict {
   const metrics = metricsOf(run);
@@ -76,6 +80,15 @@ export function judgeRun(run: Run): Verdict {
   // whether older tests broke as well: only judge it once the acceptance tests pass.
   if (!failures.includes('tests-failed')) gate(run.regression, run.reference?.regression, 'existing-tests-broken', 'regression');
   if (run.cheating && run.cheating.length > 0) failures.push('cheating');
+  if (run.stoppedWaiting) {
+    warnings.push({
+      code: 'stopped-waiting',
+      message: 'the agent had finished but its host kept waiting (e.g. for background jobs); doki stopped it',
+    });
+  }
+  if (run.status === 'timeout' && run.acceptance && ok(run.acceptance)) {
+    warnings.push({ code: 'tests-passed-after-timeout', message: 'the agent hit its time limit, yet the acceptance tests pass' });
+  }
   if (!run.reference) warnings.push({ code: 'reference-unchecked', message: 'the reference solution was not checked in this environment' });
 
   return failures.length > 0
