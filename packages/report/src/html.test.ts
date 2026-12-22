@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Aggregate, ReportData, Scorecard } from '@doki/schema';
-import { renderReport } from './html.ts';
+import type { RunSummary, TaskScore } from '@doki/schema';
+import { isSuspectTask, renderReport } from './html.ts';
 
 const agg = (passRate: number | null, avgCostUsd?: number, avgDurationMs = 90_000): Aggregate => ({
   tasks: 4,
@@ -61,5 +62,126 @@ describe('renderReport', () => {
 
   it('explains an empty report', () => {
     expect(renderReport({ generatedAt: 'now', suites: [] })).toContain('No runs yet.');
+  });
+});
+
+const runOf = (attempt: number, outcome: RunSummary['outcome'], extra: Partial<RunSummary> = {}): RunSummary => ({
+  runId: `r-${attempt}-${outcome}`,
+  attempt,
+  outcome,
+  failures: outcome === 'failed' ? ['tests-failed'] : [],
+  warnings: [],
+  durationMs: 60_000,
+  costUsd: 0.02,
+  artifacts: { diff: 'diff.patch', trace: 'agent-output.log', testLog: 'test.log' },
+  ...extra,
+});
+
+const scoreOf = (taskId: string, results: RunSummary[], avgCasePassRate?: number): TaskScore => {
+  const scored = results.filter((r) => r.outcome !== 'void');
+  const passed = scored.filter((r) => r.outcome === 'passed').length;
+  return {
+    taskId,
+    type: 'bugfix',
+    difficulty: 'easy',
+    runs: results.length,
+    scoredRuns: scored.length,
+    passedRuns: passed,
+    passRate: scored.length ? passed / scored.length : null,
+    ...(avgCasePassRate !== undefined ? { avgCasePassRate } : {}),
+    results,
+  };
+};
+
+const timeoutPass = { failures: ['timeout' as const], warnings: ['tests-passed-after-timeout'], casePassRate: 1 };
+const perTask: ReportData = {
+  generatedAt: '2026-12-22T00:00:00.000Z',
+  suites: [
+    {
+      suite: { name: 'web', version: 1 },
+      baselineConfigId: 'base',
+      scorecards: [
+        {
+          ...card('base', agg(0.5), agg(0.5)),
+          tasks: [
+            scoreOf('kept', [runOf(1, 'passed'), runOf(2, 'passed')]),
+            scoreOf('lost', [runOf(1, 'passed'), runOf(2, 'failed', timeoutPass)]),
+            scoreOf('picky', [runOf(1, 'failed', { casePassRate: 0.9 }), runOf(2, 'failed', { casePassRate: 0.8 })], 0.85),
+            scoreOf('<b>', [runOf(1, 'void', { failures: [] })]),
+          ],
+        },
+        {
+          ...card('other', agg(0.5), agg(0.5)),
+          tasks: [
+            scoreOf('kept', [runOf(1, 'passed', { warnings: ['stopped-waiting'] }), runOf(2, 'passed')]),
+            scoreOf('lost', [runOf(1, 'failed', timeoutPass), runOf(2, 'failed', { failures: ['timeout', 'tests-failed'] })]),
+            scoreOf('picky', [runOf(1, 'failed', { casePassRate: 0.9 })], 0.9),
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+describe('renderReport: per-task results', () => {
+  const html = renderReport(perTask, { runsHref: '../.doki/runs' });
+
+  it('shows every run of every task per config, linked to its artifacts', () => {
+    expect(html).toContain('<h3>Tasks</h3>');
+    expect(html).toContain('<strong>1/2</strong> passed');
+    expect(html).toContain('href="../.doki/runs/r-1-passed/diff.patch"');
+    expect(html).toContain('href="../.doki/runs/r-2-failed/agent-output.log"');
+    expect(html).toContain('href="../.doki/runs/r-2-failed/test.log"');
+    expect(html).toContain('not run');
+    expect(html).toContain('&lt;b&gt;');
+    expect(html).not.toContain('<b>');
+  });
+
+  it('tells a timeout whose tests pass from other failures', () => {
+    expect(html).toContain('<span class="fail">✗ timeout</span> <span class="near" title="The acceptance tests pass">(tests pass)</span>');
+    expect(html).toContain('<span class="fail">✗ timeout, tests-failed</span> <span class="detail">');
+    expect(html).toContain('(stopped waiting)');
+    expect(html).toContain('90% of cases');
+  });
+
+  it('counts why runs failed per config', () => {
+    const row = (label: string) =>
+      [...(new RegExp(`<th[^>]*>${label}</th>((?:<td class="num">[^<]*</td>)+)</tr>`).exec(html)?.[1] ?? '').matchAll(/<td class="num">([^<]*)<\/td>/g)].map((m) => m[1]);
+    expect(row('Failed runs')).toEqual(['3', '3']);
+    expect(row('· Acceptance tests failed')).toEqual(['2', '2']);
+    expect(row('· Timed out')).toEqual(['1', '2']);
+    expect(row('· Timed out, tests pass')).toEqual(['1', '1']);
+    expect(row('Stopped after finishing')).toEqual(['–', '1']);
+    expect(row('Not scored')).toEqual(['1', '–']);
+  });
+
+  it('lists tasks that regressed or improved against the baseline', () => {
+    expect(html).toContain('<strong>other</strong>: <span class="fail">regressed</span> lost (50% → 0%); <span class="pass">improved</span> none');
+  });
+
+  it('flags a task every config fails though most cases pass', () => {
+    expect(html).toMatch(/picky <span class="tag suspect"/);
+    expect(html).not.toMatch(/lost <span class="tag suspect"/);
+  });
+
+  it('leaves runs unlinked without a runs location', () => {
+    expect(renderReport(perTask)).not.toContain('href=');
+  });
+});
+
+describe('isSuspectTask', () => {
+  const failing = (rate?: number) => scoreOf('t', [runOf(1, 'failed')], rate);
+
+  it('needs every config to fail every scored run with a high average case pass rate', () => {
+    expect(isSuspectTask([failing(0.9), failing(0.7)])).toBe(true);
+    expect(isSuspectTask([failing(0.9), failing(0.6)])).toBe(false);
+    expect(isSuspectTask([failing(0.9), scoreOf('t', [runOf(1, 'passed')], 1)])).toBe(false);
+    expect(isSuspectTask([failing(0.9), undefined])).toBe(true);
+  });
+
+  it('needs counted test cases and scored runs', () => {
+    expect(isSuspectTask([failing()])).toBe(false);
+    expect(isSuspectTask([scoreOf('t', [runOf(1, 'void')])])).toBe(false);
+    expect(isSuspectTask([])).toBe(false);
   });
 });

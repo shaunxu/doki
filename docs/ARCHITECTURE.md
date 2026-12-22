@@ -167,6 +167,10 @@ doki/
 - **单文件、离线**：内联 CSS 和 SVG，不含脚本，不访问网络；支持浅色和深色模式。
 - **对比矩阵**：行为“全部”和各任务类型，列为配置，格子显示通过率、计分 Run 数、平均费用和耗时，读到用例数时还显示平均用例通过比例；基线配置带标记。
 - **散点图**：横轴平均每次 Run 的费用，纵轴通过率，用 `paretoFront` 标出帕累托前沿（没有其他配置同时更便宜且更好）。没有费用数据的配置不画点，在图下注明。
+- **失败原因**：每个配置失败的计分 Run 数，按失败原因拆分（一个 Run 可有多个原因）；另列“超时但测试通过”（`tests-passed-after-timeout`）、“完成后被停止”（`stopped-waiting`）和不计分的 Run 数。
+- **对比基线**：有基线且不止一个配置时，按与 `doki regress` 相同的规则，列出每个配置相对基线配置最新 Run 退化和改进的题。
+- **逐题结果**：行为题目，列为配置，格子显示通过次数、平均用例通过比例，以及每次 Run 的结果（失败原因、“tests pass”“stopped waiting”等标注）、耗时、费用和用例通过比例。每次 Run 链接到本地的 `diff.patch`、`agent-output.log` 和 `test.log`：CLI 按报告文件的位置计算 `.doki/runs` 的相对路径（`renderReport` 的 `runsHref`），没有这个参数时不加链接。数据来自成绩单中每道题的 `results`（`RunSummary`）。
+- **可疑题目**：所有配置的所有计分 Run 都失败，但平均用例通过比例不低于 80%（`isSuspectTask`）的题标为 suspect，提示检查测试是否依赖实现细节。
 - `@doki/report` 只依赖 schema（`ReportData`、`Scorecard` 等类型在 schema 中定义），不使用 Node API，以后的 Web 界面可以直接复用。
 
 ### 适配器

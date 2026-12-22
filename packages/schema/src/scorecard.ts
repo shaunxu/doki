@@ -1,4 +1,6 @@
+import type { RunArtifacts } from './run.ts';
 import type { Difficulty, TaskType } from './task.ts';
+import type { FailureReason, VerdictOutcome } from './verdict.ts';
 
 // Derived data: computed by @doki/core from runs and verdicts, rendered by reports and UIs.
 
@@ -23,6 +25,22 @@ export interface Aggregate {
   warnings: number;
 }
 
+/** One run as reports show it: its verdict and where its artifacts are. */
+export interface RunSummary {
+  runId: string;
+  attempt: number;
+  outcome: VerdictOutcome;
+  failures: FailureReason[];
+  /** Codes of the verdict's warnings, e.g. "tests-passed-after-timeout". */
+  warnings: string[];
+  /** Agent time (see VerdictMetrics). */
+  durationMs: number;
+  costUsd?: number;
+  casePassRate?: number;
+  /** File names inside the run's directory, `.doki/runs/<runId>/`. */
+  artifacts: RunArtifacts;
+}
+
 export interface TaskScore {
   taskId: string;
   type: TaskType;
@@ -32,6 +50,8 @@ export interface TaskScore {
   passedRuns: number;
   passRate: number | null;
   avgCasePassRate?: number;
+  /** Every run of the task, in attempt order. */
+  results: RunSummary[];
 }
 
 /** How one config did on one suite version. */

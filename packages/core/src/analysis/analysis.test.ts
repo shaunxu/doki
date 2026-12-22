@@ -46,6 +46,32 @@ describe('buildScorecard: test cases', () => {
   });
 });
 
+describe('buildScorecard: runs per task', () => {
+  it('lists every run of a task in attempt order, with its verdict and artifacts', () => {
+    const at = (r: RunResult, attempt: number): RunResult => ({
+      ...r,
+      run: { ...r.run, attempt, artifacts: { diff: 'diff.patch', testLog: 'test.log' } },
+      verdict: { ...r.verdict, warnings: attempt === 2 ? [{ code: 'tests-passed-after-timeout', message: 'm' }] : [] },
+    });
+    const second = at(result(a, 'failed', 0.2, 500), 2);
+    const first = at(result(a, 'passed', 0.1, 400), 1);
+    const [score] = buildScorecard(meta('x'), [second, first]).tasks;
+    expect(score!.results).toEqual([
+      { runId: first.run.id, attempt: 1, outcome: 'passed', failures: [], warnings: [], durationMs: 400, costUsd: 0.1, artifacts: { diff: 'diff.patch', testLog: 'test.log' } },
+      {
+        runId: second.run.id,
+        attempt: 2,
+        outcome: 'failed',
+        failures: ['tests-failed'],
+        warnings: ['tests-passed-after-timeout'],
+        durationMs: 500,
+        costUsd: 0.2,
+        artifacts: { diff: 'diff.patch', testLog: 'test.log' },
+      },
+    ]);
+  });
+});
+
 describe('buildScorecard', () => {
   it('summarizes pass rate, stability, cost, time and warnings over scored runs', () => {
     const card = buildScorecard(meta('x'), [
