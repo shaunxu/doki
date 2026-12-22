@@ -53,6 +53,40 @@ describe('runShell', () => {
   });
 });
 
+describe('runCommand: stopWhen', () => {
+  const lingering = 'echo working; echo DONE; sleep 5';
+
+  it('kills a process that keeps running after the done line, once the grace period is over', async () => {
+    const result = await runShell(lingering, { cwd: '.', stopWhen: (line) => line === 'DONE', stopGraceMs: 100, timeoutMs: 4000 });
+    expect(result).toMatchObject({ exitCode: null, timedOut: false, stopped: true });
+    expect(result.doneAtMs).toBeLessThan(result.durationMs);
+    expect(result.durationMs).toBeLessThan(3000);
+  });
+
+  it('lets a process that exits within the grace period finish normally', async () => {
+    const result = await runShell('echo DONE; sleep 0.1; exit 4', { cwd: '.', stopWhen: (line) => line === 'DONE', stopGraceMs: 3000 });
+    expect(result).toMatchObject({ exitCode: 4, timedOut: false, stopped: false });
+    expect(result.doneAtMs).toBeDefined();
+  });
+
+  it('finds the line when it arrives in pieces, on stderr too', async () => {
+    const split = "printf 'DO' >&2; sleep 0.1; printf 'NE\\nrest' >&2; sleep 5";
+    const result = await runShell(split, { cwd: '.', stopWhen: (line) => line === 'DONE', stopGraceMs: 50, timeoutMs: 4000 });
+    expect(result.stopped).toBe(true);
+  });
+
+  it('counts a time limit reached during the grace period as stopped, not timed out', async () => {
+    const result = await runShell(lingering, { cwd: '.', stopWhen: (line) => line === 'DONE', stopGraceMs: 10_000, timeoutMs: 300 });
+    expect(result).toMatchObject({ timedOut: false, stopped: true });
+  });
+
+  it('still times out when the done line never comes', async () => {
+    const result = await runShell('echo working; sleep 5', { cwd: '.', stopWhen: (line) => line === 'DONE', timeoutMs: 200 });
+    expect(result).toMatchObject({ timedOut: true, stopped: false });
+    expect(result.doneAtMs).toBeUndefined();
+  });
+});
+
 describe('test command templates', () => {
   it('quotes paths for sh', () => {
     expect(shellQuote('src/a.test.ts')).toBe('src/a.test.ts');

@@ -466,6 +466,21 @@ describe('runSuite', () => {
     expect(l.listRuns()).toHaveLength(4);
   });
 
+  it('stops a host that keeps waiting after the agent is done and judges the run as finished', async () => {
+    const { suite, ledger: l } = await setup();
+    // Fixes the code, says it is done, then lingers like a host waiting on background jobs.
+    const lingering = scripted(
+      `require('node:fs').writeFileSync('src/add.cjs', ${JSON.stringify(addV2)}); console.log('DONE'); setTimeout(() => {}, 10_000);`,
+      { isDoneLine: (line) => line === 'DONE' },
+    );
+    const [run] = await runSuite(l, { suite, config, adapter: lingering, repeat: 1, agentTimeoutMs: 8000, stopGraceMs: 100 });
+    expect(run).toMatchObject({ status: 'completed', stoppedWaiting: true, acceptance: { exitCode: 0 } });
+    expect(run!.exitCode).toBeUndefined();
+    expect(run!.agentDurationMs).toBeLessThan(5000);
+    const [judged] = await judgeStoredRuns(l.repo, { configId: config.id });
+    expect(judged!.verdict).toMatchObject({ outcome: 'passed', warnings: [expect.objectContaining({ code: 'stopped-waiting' })] });
+  });
+
   it('runs the setup command first and reports when it fails', async () => {
     const { suite, ledger: l } = await setup();
     const [ok] = await runSuite(l, { suite, config, adapter: fixes, repeat: 1, setupCommand: 'echo installing' });

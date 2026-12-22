@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { NO_WEB_SEARCH_CONFIG, openCodeAdapter, parseOpenCodeOutput } from './index.ts';
+import { isOpenCodeDoneLine, NO_WEB_SEARCH_CONFIG, openCodeAdapter, parseOpenCodeOutput } from './index.ts';
 
 // Recorded from opencode v2.6.3 (`run --format json`), ids scrubbed.
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -75,6 +75,25 @@ describe('parseOpenCodeOutput', () => {
   it('returns undefined for output without events', () => {
     expect(parseOpenCodeOutput('')).toBeUndefined();
     expect(parseOpenCodeOutput('Error: something went wrong\n')).toBeUndefined();
+  });
+});
+
+describe('isOpenCodeDoneLine', () => {
+  // Recorded from opencode v2.6.3 after the agent's final answer, ids scrubbed.
+  const wait =
+    '{"type":"background_wait","timestamp":1797763548029,"sessionID":"ses_x","jobs":[{"id":"sh_x","kind":"shell","title":"pnpm test"}]}';
+
+  it('marks the wait for background jobs as the end of the run', () => {
+    expect(openCodeAdapter.isDoneLine).toBe(isOpenCodeDoneLine);
+    expect(isOpenCodeDoneLine(wait)).toBe(true);
+    expect(isOpenCodeDoneLine(`  ${wait}\r`)).toBe(true);
+  });
+
+  it('ignores other events and text that merely mentions it', () => {
+    for (const line of fixture('success.jsonl').split('\n')) expect(isOpenCodeDoneLine(line)).toBe(false);
+    expect(isOpenCodeDoneLine('{"type":"text","part":{"text":"background_wait"}}')).toBe(false);
+    expect(isOpenCodeDoneLine('{"type":"background_wait"')).toBe(false);
+    expect(isOpenCodeDoneLine('background_wait')).toBe(false);
   });
 });
 

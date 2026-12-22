@@ -42,6 +42,18 @@ describe('judgeRun: cheating', () => {
   });
 });
 
+describe('judgeRun: hosts that do not exit', () => {
+  it('passes a run doki stopped after the agent finished, with a warning', () => {
+    expect(judged({ stoppedWaiting: true })).toEqual({ outcome: 'passed', failures: [], warnings: ['stopped-waiting'] });
+  });
+
+  it('still fails a timeout whose tests pass, but says the tests pass', () => {
+    expect(judged({ status: 'timeout' })).toEqual({ outcome: 'failed', failures: ['timeout'], warnings: ['tests-passed-after-timeout'] });
+    expect(judged({ status: 'timeout', acceptance: bad }).warnings).toEqual([]);
+    expect(judged({ status: 'timeout', acceptance: undefined }).warnings).toEqual([]);
+  });
+});
+
 describe('metricsOf: test cases', () => {
   const cases = (passed: number, failed: number) => ({ ...bad, cases: { passed, failed, total: passed + failed } });
 

@@ -104,6 +104,12 @@ export interface AgentAdapter {
   buildInvocation(input: AgentRunInput): AgentInvocation;
   /** Reads metrics from the complete output of a run. Returns undefined when nothing can be read. */
   parseOutput?(output: string): AgentOutputSummary | undefined;
+  /**
+   * True for an output line showing that the agent has given its final answer and the host is only waiting on
+   * work the agent left behind (e.g. OpenCode waiting for background shell jobs). Doki then stops the host after a
+   * short grace period and judges the run as finished, instead of letting it run into the time limit.
+   */
+  isDoneLine?(line: string): boolean;
   /** Extracts a clean version from `<binary> --version` output, e.g. "2.1.3" from "2.1.3 (Claude Code)". */
   parseVersion?(output: string): string | undefined;
   /** What the host needs from the user's environment when it runs in a sandbox. */

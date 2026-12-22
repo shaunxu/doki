@@ -139,6 +139,7 @@ doki/
 | `existing-tests-broken` | 回归命令（项目原有测试）失败，而标准答案能通过；只在验收测试通过时判断，因为回归命令通常也包含新测试 |
 
   构建或回归命令在标准答案上也失败时，不归咎于 Agent，只记警告（`build-fails-at-reference`、`regression-fails-at-reference`）。
+- **不退出的宿主**：有的宿主在 Agent 给出最终回答后不立即退出，例如 OpenCode 会等 Agent 放到后台的 shell 任务结束。适配器的 `isDoneLine` 认出这一行后，runner 再给宿主 10 秒宽限，然后结束整个进程组，按正常结束判卷：`Run.stoppedWaiting` 为 true，`agentDurationMs` 计到 Agent 结束为止，Verdict 带 `stopped-waiting` 警告。宽限期内到了时间上限也算这种情况，不算超时。真正超时、但验收测试全部通过的 Run 仍判 `timeout` 失败，另带 `tests-passed-after-timeout` 警告，便于区分“没做完”和“做完了但太慢或宿主没退出”。
 - **不计分**：标准答案预检失败，或 doki 自身没能完成 Run（`status: error`：检出、安装命令失败，或宿主无法启动）。
 - **第 3 层指标**：Agent 耗时（`agentDurationMs`，不含安装和测试）、费用、token 总数（含缓存读写）、轮次、工具调用次数，只用于比较。
 - **用例通过比例**（`casePassRate`，辅助指标）：runner 从验收测试输出的汇总行读出通过和失败的用例数（`parseTestCounts`，支持 Vitest、Jest、pytest、cargo test、`go test -v`、Mocha、node:test；跳过的用例不计），记入 `Run.acceptance.cases`；标准答案预检时的用例总数记入 `Run.reference.acceptanceCases`。比例的分母取两者中较大的一个，这样 Agent 的代码导致测试文件加载失败时，那些没跑起来的用例也算未通过。识别不了输出格式时不记录。它**不影响**通过与否的判定，只用来看出“全错”和“接近做对”的差别。`doki judge` 重新评判旧 Run 时会从 `test.log`、`reference.log` 补读用例数（不改写 Run）。
@@ -174,12 +175,13 @@ doki/
 |---|---|
 | `buildInvocation` | 返回要执行的命令（命令、参数、工作目录，以及可选的额外环境变量 `env`，由 runner 叠加在清理后的环境上传给进程，见第 2a 层）。配置无法执行时（如未知参数）抛错，runner 在开始前调用一次，提前报错 |
 | `parseOutput`（可选） | 从完整的宿主输出（`agent-output.log`）读出 token、费用、轮次、工具调用次数，以及宿主报告的失败。宿主以 0 退出但报告失败时，Run 记为 `failed`；解析出错不影响 Run，只是没有指标 |
+| `isDoneLine`（可选） | 判断一行输出是否表示 Agent 已经结束、宿主只是在等遗留的工作（如后台任务）。runner 看到后在宽限期结束时停掉宿主，见“不退出的宿主” |
 | `parseVersion`（可选） | 从 `<binary> --version` 的输出提取干净的版本号，记入 `Run.env.hostVersion` |
 | `sandbox`（可选，静态数据） | 在隔离器中运行时需要从用户环境带入什么：home 下的文件（登录、设置，可按字段或表过滤）和环境变量，见“隔离器” |
 
 **Claude Code**：`claude -p <prompt> --output-format stream-json --verbose --permission-mode <mode>`。流式输出在超时被杀时仍能统计已完成的轮次和 token（此时没有费用）。`params` 支持 `permissionMode`（默认 `acceptEdits`：可改文件，shell 命令未预先批准）、`maxTurns`、`allowedTools`，其他参数报错。`bypassPermissions` 会让 Agent 在本机执行任意命令，不使用隔离器时请谨慎使用。在隔离器中，带入 `~/.claude/.credentials.json`（写回刷新后的令牌）、`~/.claude.json` 中的登录字段（不含项目列表）、`~/.claude/settings.json` 的 `env` 和 `model`，以及 `ANTHROPIC_*` 等环境变量。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
 
-**OpenCode**（v2，npm 包 `@opencode/cli`）：`opencode run --format json --standalone --archived [--model <provider/model#variant>] [--agent <name>] [--auto] -- <prompt>`。`--standalone` 让每次运行使用独立的私有服务，不共用后台服务，并行运行在不同 worktree 中互不干扰；`--archived` 让 Doki 产生的会话不出现在用户的会话列表里。JSON 输出中每个 `step_finish` 事件带有该步的 token 和费用，Doki 逐步累加，所以运行被中途杀掉时仍有已完成步骤的指标；推理 token 计入输出 token，`error` 事件记为宿主报告的失败。`params` 支持 `agent`、`auto`（布尔值，加 `--auto` 自动批准未被明确拒绝的权限）和 `webSearch`（布尔值，默认 `false`），其他参数报错。OpenCode 的 `websearch` 工具需要先接入网页搜索服务，未接入时非交互运行会取消这次设置请求并报错退出，Agent 被中途打断；因此 Doki 默认通过环境变量 `OPENCODE_CONFIG_CONTENT` 叠加一层配置禁用它（不替换用户自己的 OpenCode 配置），Agent 仍可用 `webfetch` 读取已知网址。已接入搜索服务时可设 `webSearch: true`。OpenCode 默认允许 shell 命令等大部分工具；不使用隔离器时，需要限制 Agent 请在 OpenCode 自己的配置中把相应权限设为 deny。OpenCode v2 把服务商登录和所有历史会话存在同一个数据库 `~/.local/share/opencode/opencode.db` 中，在隔离器中只带入登录、账号和模型目录等表的数据，会话、项目、worktree 等历史表清空；另外带入 `~/.config/opencode/opencode.json(c)`、`OPENCODE_*` 和 `*_API_KEY` 环境变量。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
+**OpenCode**（v2，npm 包 `@opencode/cli`）：`opencode run --format json --standalone --archived [--model <provider/model#variant>] [--agent <name>] [--auto] -- <prompt>`。`--standalone` 让每次运行使用独立的私有服务，不共用后台服务，并行运行在不同 worktree 中互不干扰；`--archived` 让 Doki 产生的会话不出现在用户的会话列表里。JSON 输出中每个 `step_finish` 事件带有该步的 token 和费用，Doki 逐步累加，所以运行被中途杀掉时仍有已完成步骤的指标；推理 token 计入输出 token，`error` 事件记为宿主报告的失败。Agent 把 shell 命令放到后台运行时，OpenCode 在最终回答之后输出 `background_wait` 事件，并等这些任务结束才退出；`isDoneLine` 认出这个事件，由 runner 停掉宿主（见“不退出的宿主”）。`params` 支持 `agent`、`auto`（布尔值，加 `--auto` 自动批准未被明确拒绝的权限）和 `webSearch`（布尔值，默认 `false`），其他参数报错。OpenCode 的 `websearch` 工具需要先接入网页搜索服务，未接入时非交互运行会取消这次设置请求并报错退出，Agent 被中途打断；因此 Doki 默认通过环境变量 `OPENCODE_CONFIG_CONTENT` 叠加一层配置禁用它（不替换用户自己的 OpenCode 配置），Agent 仍可用 `webfetch` 读取已知网址。已接入搜索服务时可设 `webSearch: true`。OpenCode 默认允许 shell 命令等大部分工具；不使用隔离器时，需要限制 Agent 请在 OpenCode 自己的配置中把相应权限设为 deny。OpenCode v2 把服务商登录和所有历史会话存在同一个数据库 `~/.local/share/opencode/opencode.db` 中，在隔离器中只带入登录、账号和模型目录等表的数据，会话、项目、worktree 等历史表清空；另外带入 `~/.config/opencode/opencode.json(c)`、`OPENCODE_*` 和 `*_API_KEY` 环境变量。解析逻辑用 `src/fixtures/` 中录制并脱敏的真实输出测试。
 
 ### 隔离器
 
