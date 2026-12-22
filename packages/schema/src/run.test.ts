@@ -76,6 +76,13 @@ describe('run', () => {
     if (!bad.ok) expect(bad.issues.map((i) => i.path)).toEqual(['acceptance.exitCode']);
   });
 
+  it('records that doki stopped a host that kept waiting', () => {
+    expect(validateRun({ ...run, stoppedWaiting: true }).ok).toBe(true);
+    const bad = validateRun({ ...run, stoppedWaiting: 'yes' });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.issues.map((i) => i.path)).toEqual(['stoppedWaiting']);
+  });
+
   it('requires a diff artifact and environment versions', () => {
     const result = validateRun({ ...run, artifacts: {}, env: { doki: '0.1.0' } });
     expect(result.ok).toBe(false);
