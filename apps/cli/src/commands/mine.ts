@@ -3,8 +3,10 @@ import type { Command } from 'commander';
 import {
   DEFAULT_THRESHOLDS,
   createDoki,
+  hasTestCommand,
   oversizedOnly,
   type Candidate,
+  type TestCommands,
   type MineThresholds,
   type VerifyProgress,
   type VerifyResult,
@@ -27,6 +29,8 @@ interface MineFlags {
   setup?: string;
   repeat: number;
   timeout?: number;
+  include?: string[];
+  exclude?: string[];
 }
 
 const short = (sha: string) => sha.slice(0, 7);
@@ -47,8 +51,10 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
     .option('--max-lines <n>', `maximum changed lines in source and tests (default: doki.config, else ${DEFAULT_THRESHOLDS.maxLines})`, parseCount)
     .option('--min-files <n>', `minimum changed source and test files (default: doki.config, else ${DEFAULT_THRESHOLDS.minFiles})`, parseCount)
     .option('--max-files <n>', `maximum changed source and test files (default: doki.config, else ${DEFAULT_THRESHOLDS.maxFiles})`, parseCount)
+    .option('--include <glob...>', 'keep only commits whose source and test files all match these paths (default: doki.config mine.include)')
+    .option('--exclude <glob...>', 'leave out commits that touch these paths (default: doki.config mine.exclude)')
     .option('--verify', 'run the fail-to-pass check on each candidate (needs a test command)')
-    .option('--test-command <cmd>', 'shell command that runs the tests; {files} expands to the test files (default: doki.config)')
+    .option('--test-command <cmd>', 'shell command that runs all tests; {files} expands to the test files (default: doki.config testCommand / testCommands)')
     .option('--setup <cmd>', 'shell command run in each worktree before testing (default: doki.config)')
     .option('--repeat <n>', 'times the reference commit must pass', parsePositive, 3)
     .option('--timeout <seconds>', 'timeout per test run (default: doki.config test timeout, else 600)', parsePositive)
@@ -69,24 +75,33 @@ export function registerMine(program: Command, { io, adapters }: CliContext): vo
       if (minFiles !== undefined) thresholds.minFiles = minFiles;
       if (maxFiles !== undefined) thresholds.maxFiles = maxFiles;
       const since = opts.since ?? rules.since ?? '6m';
-      const testCommand = opts.testCommand ?? project?.testCommand;
+      // A --test-command flag replaces both testCommand and testCommands from doki.config.
+      const tests: TestCommands = opts.testCommand
+        ? { testCommand: opts.testCommand }
+        : {
+            ...(project?.testCommand ? { testCommand: project.testCommand } : {}),
+            ...(project?.testCommands ? { testCommands: project.testCommands } : {}),
+          };
+      const include = opts.include ?? rules.include;
+      const exclude = opts.exclude ?? rules.exclude;
       const setupCommand = opts.setup ?? project?.setupCommand;
       const timeoutSeconds = opts.timeout ?? (project?.timeouts?.test !== undefined ? project.timeouts.test * 60 : 600);
-      if (opts.verify && !testCommand) {
-        program.error('error: --verify needs --test-command or testCommand in doki.config.ts', { exitCode: 2 });
+      if (opts.verify && !hasTestCommand(tests)) {
+        program.error('error: --verify needs --test-command, or testCommand / testCommands in doki.config.ts', { exitCode: 2 });
       }
       const result = await doki.mine({
         since,
         ...(opts.until ? { until: opts.until } : {}),
         thresholds,
         ...(project?.testSupport ? { testSupport: project.testSupport } : {}),
+        ...(include || exclude ? { scope: { ...(include ? { include } : {}), ...(exclude ? { exclude } : {}) } } : {}),
       });
 
       const kept = result.candidates.filter((c) => c.excluded.length === 0);
       let verification: VerifyResult[] | undefined;
-      if (opts.verify && testCommand) {
+      if (opts.verify) {
         verification = await doki.verify(kept, {
-          testCommand,
+          ...tests,
           ...(setupCommand ? { setupCommand } : {}),
           repeat: opts.repeat,
           timeoutMs: timeoutSeconds * 1000,

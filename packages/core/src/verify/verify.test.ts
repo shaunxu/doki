@@ -176,4 +176,37 @@ describe('verify', () => {
     setTimeout(() => controller.abort(new Error('stop')), 200);
     await expect(verifyCandidate(r.path, target(c, parent), { testCommand: 'sleep 5', signal: controller.signal })).rejects.toThrow('stop');
   });
+  it('runs per-package test commands in the package directory', async () => {
+    repo = await createTempRepo([{ message: 'feat: add with a bug', files: { 'pkgs/math/src/add.cjs': addV1 } }]);
+    const parent = await repo.git('rev-parse', 'HEAD');
+    const fix = await repo.commit({
+      message: 'fix: add numbers correctly',
+      files: { 'pkgs/math/src/add.cjs': addV2, 'pkgs/math/test/add.test.cjs': addTest },
+    });
+    const files = [
+      { path: 'pkgs/math/src/add.cjs', kind: 'source' as const },
+      { path: 'pkgs/math/test/add.test.cjs', kind: 'test' as const },
+    ];
+    // The test requires '../src/add.cjs', and `node` resolves it relative to the file wherever it runs;
+    // checking the working directory proves the command ran inside the package.
+    const command = 'test "$(basename "$PWD")" = math && for f in {files}; do node "$f" || exit 1; done';
+    const result = await verifyCandidate(repo.path, { commit: fix, parent, files }, { testCommands: [{ match: 'pkgs/*', command }], repeat: 1 });
+    expect(result).toMatchObject({ accepted: true, testFiles: ['pkgs/math/test/add.test.cjs'] });
+    expect(result.testCommand).toBe(`(cd pkgs/math && ${command.replace('{files}', 'test/add.test.cjs')})`);
+  });
+
+  it('rejects tests that cannot run here without blaming the reference', async () => {
+    const { r, parent } = await setup();
+    const fix = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } });
+    const unmatched = await verifyCandidate(r.path, target(fix, parent), { testCommands: [{ match: 'web', command: 'node {files}' }] });
+    expect(unmatched.rejection).toEqual({ reason: 'cannot-run', detail: 'no test command matches test/add.test.cjs' });
+    expect(unmatched.attempts).toEqual([]);
+
+    // Exit code 125, as with git bisect, says the environment cannot run the tests: one attempt, no base run.
+    const skipped = await verifyCandidate(r.path, target(fix, parent), { testCommand: 'exit 125', repeat: 3 });
+    expect(skipped.rejection?.reason).toBe('cannot-run');
+    expect(skipped.attempts.map((a) => [a.phase, a.exitCode])).toEqual([['reference', 125]]);
+
+    await expect(verifyCandidate(r.path, target(fix, parent), {})).rejects.toThrow(/testCommand or testCommands/);
+  });
 });

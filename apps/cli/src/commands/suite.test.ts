@@ -76,6 +76,13 @@ describe('doki suite', () => {
     expect((await doki(addArgs)).out).toMatch(/^Added /);
     const draft = JSON.parse(await readFile(join(repo.path, '.doki', 'draft.json'), 'utf8'));
     expect(draft.entries.at(-1).task.testCommand).toBe('node test/add.test.cjs');
+
+    await writeFile(join(repo.path, 'doki.config.json'), JSON.stringify({ testCommands: [{ match: 'web', command: 'node {files}' }] }));
+    expect((await doki(addArgs)).error).toMatchObject({ exitCode: 2 });
+    await writeFile(join(repo.path, 'doki.config.json'), JSON.stringify({ testCommands: [{ match: 'test', command: 'node {files}' }] }));
+    expect((await doki([...addArgs, '--id', 'by-dir'])).out).toMatch(/^Added by-dir/);
+    const updated = JSON.parse(await readFile(join(repo.path, '.doki', 'draft.json'), 'utf8'));
+    expect(updated.entries.at(-1).task.testCommand).toBe('(cd test && node add.test.cjs)');
   });
 
   it('refuses leaking prompts and broken drafts', async () => {

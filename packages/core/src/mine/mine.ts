@@ -8,6 +8,7 @@ import {
   hasUsableDescription,
   isDependencySubject,
   isFormattingSubject,
+  pathMatches,
   type FileKind,
 } from './classify.ts';
 
@@ -31,6 +32,25 @@ export interface MineOptions {
   thresholds?: Partial<MineThresholds>;
   /** Extra globs for files the tests read (fixtures, snapshots, ...), on top of the built-in patterns. */
   testSupport?: readonly string[];
+  /** Which parts of the repository tasks may touch. */
+  scope?: MineScope;
+}
+
+/** Path globs limiting mine to part of a repository, e.g. the packages whose tests can run here. */
+export interface MineScope {
+  /** Every source and test file must match one of these; empty or absent allows all. */
+  include?: readonly string[];
+  /** No source or test file may match any of these. */
+  exclude?: readonly string[];
+}
+
+/** The first path outside the scope, or undefined when all are inside. */
+export function outsideScope(paths: readonly string[], scope: MineScope = {}): string | undefined {
+  const include = scope.include ?? [];
+  const exclude = scope.exclude ?? [];
+  return paths.find(
+    (p) => (include.length > 0 && !include.some((g) => pathMatches(g, p))) || exclude.some((g) => pathMatches(g, p)),
+  );
 }
 
 export const EXCLUSION_REASONS = [
@@ -46,6 +66,7 @@ export const EXCLUSION_REASONS = [
   'too-few-files',
   'too-many-files',
   'no-description',
+  'out-of-scope',
 ] as const;
 export type ExclusionReason = (typeof EXCLUSION_REASONS)[number];
 
@@ -114,6 +135,7 @@ function parseNumstat(text: string, support: readonly RegExp[]): ChangedFile[] {
 export function evaluate(
   commit: Omit<Candidate, 'lines' | 'fileCount' | 'type' | 'difficulty' | 'excluded'>,
   thresholds: MineThresholds,
+  scope?: MineScope,
 ): Candidate {
   const graded = commit.files.filter((f) => f.kind === 'source' || f.kind === 'test');
   const lines = graded.reduce((sum, f) => sum + f.added + f.removed, 0);
@@ -134,6 +156,8 @@ export function evaluate(
   if (fileCount < thresholds.minFiles) exclude('too-few-files', `${fileCount} files < ${thresholds.minFiles}`);
   if (fileCount > thresholds.maxFiles) exclude('too-many-files', `${fileCount} files > ${thresholds.maxFiles}`);
   if (!hasUsableDescription(commit.subject, commit.body)) exclude('no-description', 'commit message is too short to draft a prompt from');
+  const outside = outsideScope(graded.map((f) => f.path), scope);
+  if (outside !== undefined) exclude('out-of-scope', `${outside} is outside the mine include/exclude paths`);
 
   return {
     ...commit,
@@ -174,7 +198,7 @@ export async function mine(repo: string, options: MineOptions = {}): Promise<Min
   if (options.since) args.push(`--since=${toGitDate(options.since)}`);
   if (options.until) args.push(`--until=${toGitDate(options.until)}`);
   args.push(options.rev ?? 'HEAD', '--');
-  const candidates = parseLog(await git(repo, args), { ...DEFAULT_THRESHOLDS, ...options.thresholds }, options.testSupport);
+  const candidates = parseLog(await git(repo, args), { ...DEFAULT_THRESHOLDS, ...options.thresholds }, options.testSupport, options.scope);
   return { scanned: candidates.length, candidates };
 }
 
@@ -193,7 +217,7 @@ export async function inspectCommit(
   return candidate;
 }
 
-function parseLog(output: string, thresholds: MineThresholds, testSupport: readonly string[] = []): Candidate[] {
+function parseLog(output: string, thresholds: MineThresholds, testSupport: readonly string[] = [], scope?: MineScope): Candidate[] {
   const support = testSupport.map(globToRegExp);
   const candidates: Candidate[] = [];
   for (const record of output.split(RECORD)) {
@@ -211,6 +235,7 @@ function parseLog(output: string, thresholds: MineThresholds, testSupport: reado
           files: parseNumstat(numstat ?? '', support),
         },
         thresholds,
+        scope,
       ),
     );
   }

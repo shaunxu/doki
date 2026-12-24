@@ -1,6 +1,6 @@
 import { InvalidArgumentError, type Command } from 'commander';
 import { DIFFICULTIES, TASK_TYPES, type Difficulty, type TaskType } from '@doki/schema';
-import { DraftRejectedError, createDoki, draftPath, fillTestCommand, type DraftReview } from '@doki/core';
+import { DraftRejectedError, createDoki, draftPath, hasTestCommand, resolveTestCommand, type DraftReview, type TestCommands } from '@doki/core';
 import type { CliContext, CliIO } from '../context.ts';
 import { parsePositive } from '../options.ts';
 
@@ -83,13 +83,20 @@ export function registerSuite(program: Command, { io, adapters }: CliContext): v
       }) => {
         const doki = createDoki({ repo: opts.repo, adapters });
         const project = (await doki.projectConfig())?.config;
-        const testCommand = opts.testCommand ?? project?.testCommand;
-        if (!testCommand) program.error('error: needs --test-command or testCommand in doki.config.ts', { exitCode: 2 });
+        const tests: TestCommands = opts.testCommand
+          ? { testCommand: opts.testCommand }
+          : {
+              ...(project?.testCommand ? { testCommand: project.testCommand } : {}),
+              ...(project?.testCommands ? { testCommands: project.testCommands } : {}),
+            };
+        if (!hasTestCommand(tests)) program.error('error: needs --test-command, or testCommand / testCommands in doki.config.ts', { exitCode: 2 });
+        const resolved = resolveTestCommand(tests, opts.test);
+        if (!resolved.ok) program.error(`error: no test command matches ${resolved.unmatched.join(', ')}`, { exitCode: 2 });
         const { entry, review } = await doki.addTask({
           commit: opts.commit,
           prompt: opts.prompt,
           testFiles: opts.test,
-          testCommand: fillTestCommand(testCommand, opts.test),
+          testCommand: resolved.command,
           ...(opts.type ? { type: opts.type } : {}),
           ...(opts.difficulty ? { difficulty: opts.difficulty } : {}),
           ...(opts.module ? { module: opts.module } : {}),

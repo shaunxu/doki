@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyFile,
   globToRegExp,
+  matchDirectory,
+  pathMatches,
   guessDifficulty,
   guessTaskType,
   hasUsableDescription,
@@ -52,6 +54,20 @@ describe('classify', () => {
     expect(classifyFile('src/golden/out.json', extra)).toBe('source');
     expect(globToRegExp('a.b+(c)').test('a.b+(c)')).toBe(true);
     expect(globToRegExp('a.b').test('axb')).toBe(false);
+  });
+
+  it('matches directories and paths for monorepo globs', () => {
+    expect(matchDirectory('packages/*', 'packages/a/src/x.test.ts')).toBe('packages/a');
+    expect(matchDirectory('packages/*/**', 'packages/a/src/x.test.ts')).toBe('packages/a');
+    expect(matchDirectory('web/', 'web/src/x.test.ts')).toBe('web');
+    expect(matchDirectory('apps/**/mobile', 'apps/x/mobile/a.ts')).toBe('apps/x/mobile');
+    // The file itself is not a directory.
+    expect(matchDirectory('packages/*', 'packages/a')).toBeUndefined();
+    expect(matchDirectory('web', 'webapp/a.ts')).toBeUndefined();
+    expect(pathMatches('web', 'web/a/b.ts')).toBe(true);
+    expect(pathMatches('web/**', 'web/a/b.ts')).toBe(true);
+    expect(pathMatches('**/*.test.ts', 'web/a/b.test.ts')).toBe(true);
+    expect(pathMatches('server', 'web/server.ts')).toBe(false);
   });
 
   it('guesses task types from messages', () => {

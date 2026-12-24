@@ -116,6 +116,39 @@ describe('doki init', () => {
     expect((await loadProjectConfig(dir.path))?.config).toEqual({ repeat: 3, timeouts: { agent: 30, test: 10, setup: 15 }, agents: [] });
   });
 
+  it('runs tests per package in a workspace', async () => {
+    dir = await createTempRepo([
+      {
+        message: 'init',
+        files: {
+          'package.json': JSON.stringify({ type: 'module', scripts: { test: 'pnpm -r test' } }),
+          'pnpm-workspace.yaml': "packages:\n  - 'packages/*'\n  - apps/web # the site\n  - '!**/test/**'\nonlyBuiltDependencies:\n  - esbuild\n",
+        },
+      },
+    ]);
+    const result = await initProject(dir.path);
+    expect(result.workspace).toEqual({ manager: 'pnpm', packages: ['packages/*', 'apps/web'] });
+    expect((await loadProjectConfig(dir.path))?.config).toMatchObject({
+      testCommands: [
+        { match: 'packages/*', command: 'pnpm test {files}' },
+        { match: 'apps/web', command: 'pnpm test {files}' },
+      ],
+      setupCommand: 'pnpm install --frozen-lockfile',
+    });
+    expect((await loadProjectConfig(dir.path))?.config.testCommand).toBeUndefined();
+  });
+
+  it('reads npm and yarn workspaces from package.json', async () => {
+    dir = await createTempDir();
+    writeFileSync(join(dir.path, 'package.json'), JSON.stringify({ workspaces: ['packages/*'] }));
+    expect(await guessCommands(dir.path)).toEqual({ setupCommand: 'npm install', workspace: { manager: 'npm', packages: ['packages/*'] } });
+    writeFileSync(join(dir.path, 'yarn.lock'), '');
+    writeFileSync(join(dir.path, 'package.json'), JSON.stringify({ workspaces: { packages: ['libs/*', 7] } }));
+    expect(await guessCommands(dir.path)).toMatchObject({ workspace: { manager: 'yarn', packages: ['libs/*'] } });
+    writeFileSync(join(dir.path, 'doki.config.ts'), renderConfigTemplate({ workspace: { manager: 'npm', packages: ['libs/*'] } }, []));
+    expect((await loadProjectConfig(dir.path))?.config.testCommands).toEqual([{ match: 'libs/*', command: 'npm test -- {files}' }]);
+  });
+
   it('guesses commands from the project files', async () => {
     dir = await createTempDir();
     expect(await guessCommands(dir.path)).toEqual({});

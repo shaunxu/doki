@@ -2,13 +2,15 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git } from '../git/git.ts';
 import { existingPaths, withWorktree } from '../git/worktree.ts';
-import { fillTestCommand, runShell, type ShellResult } from '../util/process.ts';
+import { runShell, type ShellResult } from '../util/process.ts';
+import { CANNOT_RUN_EXIT_CODE, hasTestCommand, resolveTestCommand, type TestCommands } from './test-command.ts';
 import type { ChangedFile } from '../mine/mine.ts';
 
 export const VERIFY_REJECTIONS = [
   'no-parent',
   'no-test-files',
   'setup-failed',
+  'cannot-run',
   'timeout',
   'reference-fails',
   'flaky',
@@ -16,9 +18,12 @@ export const VERIFY_REJECTIONS = [
 ] as const;
 export type VerifyRejection = (typeof VERIFY_REJECTIONS)[number];
 
-export interface VerifyOptions {
-  /** Shell command that runs the acceptance tests. `{files}` is replaced with the quoted test file paths. */
-  testCommand: string;
+export interface VerifyOptions extends TestCommands {
+  /**
+   * Shell command that runs the acceptance tests. `{files}` is replaced with the quoted test file paths.
+   * `testCommands` adds per-directory commands for monorepos; at least one of the two is needed.
+   */
+  testCommand?: string;
   /** Optional shell command run once per worktree before testing, e.g. `pnpm install --frozen-lockfile`. */
   setupCommand?: string;
   /** How many times the reference commit must pass. Default 3. */
@@ -98,13 +103,14 @@ export async function verifyCandidate(repo: string, target: VerifyTarget, option
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isInteger(repeat) || repeat < 1) throw new RangeError(`repeat must be a positive integer, got ${repeat}`);
   if (!(timeoutMs > 0)) throw new RangeError(`timeoutMs must be positive, got ${timeoutMs}`);
+  if (!hasTestCommand(options)) throw new TypeError('verify needs testCommand or testCommands');
   // Resolve once: a symbolic name such as `HEAD` would mean something else inside the worktree.
   const commit = await git(repo, ['rev-parse', '--verify', `${target.commit}^{commit}`]);
   const declared = target.files.filter((f) => f.kind === 'test').map((f) => f.path);
   const support = await existingPaths(repo, commit, target.files.filter((f) => f.kind === 'test-support').map((f) => f.path));
   const attempts: VerifyAttempt[] = [];
   const base = { commit: target.commit, parent: target.parent, supportFiles: support, attempts };
-  const reject = (reason: VerifyRejection, detail: string, testFiles: string[] = declared, testCommand = options.testCommand) => ({
+  const reject = (reason: VerifyRejection, detail: string, testFiles: string[] = declared, testCommand = options.testCommand ?? '') => ({
     ...base,
     testFiles,
     testCommand,
@@ -115,7 +121,11 @@ export async function verifyCandidate(repo: string, target: VerifyTarget, option
   if (!target.parent) return reject('no-parent', 'the commit has no parent to start from');
   const testFiles = await existingPaths(repo, commit, declared);
   if (testFiles.length === 0) return reject('no-test-files', 'the commit has no test files left to run');
-  const testCommand = fillTestCommand(options.testCommand, testFiles);
+  const resolved = resolveTestCommand(options, testFiles);
+  if (!resolved.ok) {
+    return reject('cannot-run', `no test command matches ${resolved.unmatched.join(', ')}`, testFiles);
+  }
+  const testCommand = resolved.command;
   const parent = await git(repo, ['rev-parse', '--verify', `${target.parent}^{commit}`]);
 
   // Named by the resolved commit id, never by the caller's string (which could be `../x`).
@@ -155,6 +165,14 @@ export async function verifyCandidate(repo: string, target: VerifyTarget, option
       const attempt = await run('reference', testCommand, timeoutMs, i);
       if (attempt.timedOut) {
         return reject('timeout', `tests timed out on the reference commit after ${timeoutMs} ms`, testFiles, testCommand);
+      }
+      if (attempt.exitCode === CANNOT_RUN_EXIT_CODE) {
+        return reject(
+          'cannot-run',
+          `the test command exited with ${CANNOT_RUN_EXIT_CODE}: the tests cannot run in this environment`,
+          testFiles,
+          testCommand,
+        );
       }
       if (attempt.exitCode === 0) passes++;
     }

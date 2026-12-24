@@ -233,6 +233,9 @@ Docker（#46）另有 Issue。
 ```ts
 export default {
   testCommand: "pnpm test {files}",       // {files} 展开为题目的测试文件
+  testCommands: [                         // 可选，monorepo 按目录分别配置测试命令
+    { match: "packages/*", command: "pnpm test {files}" },
+  ],
   setupCommand: "pnpm install --frozen-lockfile",
   testSupport: ["golden/**"],             // 可选：在内置规则之外，额外视为测试数据的路径（glob）
   buildCommand: "pnpm build",             // 可选：构建失败判为失败
@@ -242,7 +245,8 @@ export default {
   timeouts: { agent: 30, test: 10, setup: 15 },   // 分钟
   agents: [{ id: "claude-code", adapter: "claude-code", model: "..." }],
   regress: { maxPassRateDrop: 0.05, maxCostRatio: 1.2, maxRegressedTasks: 2 },   // doki regress 的达标规则
-  mine: { since: "6m", minLines: 10, maxLines: 300, minFiles: 1, maxFiles: 8 }, // doki mine 的筛选范围（默认值）
+  mine: { since: "6m", minLines: 10, maxLines: 300, minFiles: 1, maxFiles: 8,  // doki mine 的筛选范围（默认值）
+          include: ["packages/**"], exclude: ["packages/server"] },          // 可选：只出这些路径的题
 };
 ```
 
@@ -251,13 +255,19 @@ export default {
 - 优先级：命令行参数 > `doki.config` > 内置默认值。`doki run --config <id>` 依次查找 `--adapter` 定义的内联配置、`doki.config` 的 `agents`、账本中用过的配置。
 - `agents` 暂不支持规则文件/skill（`files`）。
 
+**Monorepo**：
+- `testCommands` 按目录配置测试命令。每个测试文件用第一条 `match`（目录 glob，`web`、`web/`、`web/**` 等价）匹配到其上级目录的规则：在该目录中执行 `command`，`{files}` 展开为相对该目录的路径；没有规则匹配的测试文件用 `testCommand` 在根目录执行。一道题的测试分属多个目录时，按出现顺序拼成 `(cd a && …) && (cd b && …)`，遇到失败即停止。拼好的命令存入 `Task.testCommand`，运行和判卷时原样执行。逻辑在 core 的 `verify/test-command.ts`（`resolveTestCommand`）。
+- “无法运行”和“参考答案失败”分开：测试文件没有可用的测试命令，或测试命令以 **125** 退出（沿用 `git bisect run` 的约定，表示本机缺少运行条件，如 Docker、Go），验证结果为 `cannot-run`。前者不建 worktree，后者在第一次参考运行后就停止，不再重复运行，也不跑父 commit。
+- `mine.include` / `mine.exclude`（或 `doki mine --include/--exclude`，参数覆盖配置）限定出题范围：改动的源码和测试文件必须全部匹配 `include`（未设置时不限），且都不匹配 `exclude`，否则以 `out-of-scope` 排除。glob 既可匹配文件本身，也可匹配其上级目录。
+- `doki init` 检测到 pnpm workspace（`pnpm-workspace.yaml`）或 npm/yarn workspace（`package.json` 的 `workspaces`）时，不再猜测根目录的 `testCommand`，而是为每个包目录 glob 生成一条 `testCommands` 规则（在包目录中运行该包的 `test` 脚本），并提示检查这些命令、用 `mine.exclude` 排除本机跑不了的包。
+
 ### 建题流程（CLI）
 
 | 命令 | 作用 |
 |---|---|
 | `doki init` | 生成 `doki.config.ts`，更新 `.gitignore` |
-| `doki mine --since 6m` | 筛选候选题，只读 git；时间范围和规模上下限可用参数或 `doki.config` 的 `mine` 设置；仅因规模过大被排除的提交多于入选数时，提示放宽上限 |
-| `doki mine --verify [--test-command "<cmd>"]` | 筛选后做 fail-to-pass 验证（测试命令默认取自 `doki.config`），通过的写入 `.doki/candidates.json`；被淘汰的候选显示失败命令输出的最后几行和完整日志路径（`.doki/verify/<commit>/`） |
+| `doki mine --since 6m` | 筛选候选题，只读 git；时间范围、规模上下限和路径范围（`--include/--exclude`）可用参数或 `doki.config` 的 `mine` 设置；仅因规模过大被排除的提交多于入选数时，提示放宽上限 |
+| `doki mine --verify [--test-command "<cmd>"]` | 筛选后做 fail-to-pass 验证（测试命令默认取自 `doki.config` 的 `testCommand` / `testCommands`，`--test-command` 覆盖两者），通过的写入 `.doki/candidates.json`；被淘汰的候选显示失败命令输出的最后几行和完整日志路径（`.doki/verify/<commit>/`） |
 | `doki suite draft --size 20` | 分层挑选，生成 `.doki/draft.json`；已有草稿时拒绝，`--replace` 显式覆盖 |
 | `doki suite add --commit <sha> ...` | 手工录入一道题到草稿 |
 | `doki suite review` | 校验草稿，检查题面是否泄露答案；有错误时退出码为 1 |

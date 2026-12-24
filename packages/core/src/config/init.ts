@@ -26,6 +26,8 @@ export interface InitResult {
   configFile: string;
   /** False when a config file already existed and was left untouched. */
   configCreated: boolean;
+  /** The workspace found when the config was created; its template runs tests per package. */
+  workspace?: Workspace;
   gitignore: {
     path: string;
     status: 'created' | 'updated' | 'unchanged';
@@ -33,24 +35,55 @@ export interface InitResult {
   };
 }
 
+/** A JavaScript monorepo: the package manager and the package directory globs it declares. */
+export interface Workspace {
+  manager: 'pnpm' | 'yarn' | 'npm';
+  packages: string[];
+}
+
 interface Guess {
   testCommand?: string;
   setupCommand?: string;
+  workspace?: Workspace;
+}
+
+/** Package globs from `pnpm-workspace.yaml` (its `packages:` list, read line by line) or `workspaces` in package.json. */
+async function readWorkspacePackages(repo: string, pkg: { workspaces?: unknown }): Promise<string[] | undefined> {
+  const yaml = join(repo, 'pnpm-workspace.yaml');
+  if (existsSync(yaml)) {
+    const packages: string[] = [];
+    let inList = false;
+    for (const line of (await readFile(yaml, 'utf8')).split(/\r?\n/)) {
+      if (/^packages\s*:/.test(line)) inList = true;
+      else if (/^\S/.test(line)) inList = false;
+      else if (inList) {
+        const item = /^\s*-\s*['"]?([^'"#\s]+)['"]?/.exec(line)?.[1];
+        if (item && !item.startsWith('!')) packages.push(item);
+      }
+    }
+    return packages;
+  }
+  const ws = pkg.workspaces;
+  const list = Array.isArray(ws) ? ws : typeof ws === 'object' && ws !== null && Array.isArray((ws as { packages?: unknown }).packages) ? (ws as { packages: unknown[] }).packages : undefined;
+  return list?.filter((p): p is string => typeof p === 'string' && !p.startsWith('!'));
 }
 
 /** Best-effort test and setup commands from the files at the repository root. */
 export async function guessCommands(repo: string): Promise<Guess> {
   const has = (name: string) => existsSync(join(repo, name));
   if (has('package.json')) {
-    let hasTest = false;
+    let pkg: { scripts?: Record<string, string>; workspaces?: unknown } = {};
     try {
-      const pkg = JSON.parse(await readFile(join(repo, 'package.json'), 'utf8')) as { scripts?: Record<string, string> };
-      hasTest = typeof pkg.scripts?.test === 'string';
+      pkg = JSON.parse(await readFile(join(repo, 'package.json'), 'utf8')) as typeof pkg;
     } catch {
       // Unreadable package.json: no guess.
     }
-    const pm = has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : 'npm';
+    const hasTest = typeof pkg.scripts?.test === 'string';
+    const pm = has('pnpm-lock.yaml') || has('pnpm-workspace.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : 'npm';
     const setupCommand = { pnpm: 'pnpm install --frozen-lockfile', yarn: 'yarn install --frozen-lockfile', npm: has('package-lock.json') ? 'npm ci' : 'npm install' }[pm];
+    const packages = await readWorkspacePackages(repo, pkg);
+    // In a monorepo the root test script rarely takes file paths: run each package's own script instead.
+    if (packages && packages.length > 0) return { setupCommand, workspace: { manager: pm, packages } };
     if (!hasTest) return { setupCommand };
     return { testCommand: pm === 'npm' ? 'npm test -- {files}' : `${pm} test {files}`, setupCommand };
   }
@@ -62,10 +95,25 @@ export async function guessCommands(repo: string): Promise<Guess> {
 
 const literal = (value: string) => JSON.stringify(value);
 
+/** Runs the test script of the package in the current directory with extra file arguments. */
+const packageTest = (manager: Workspace['manager']) => (manager === 'npm' ? 'npm test -- {files}' : `${manager} test {files}`);
+
 /** The `doki.config.ts` written by `doki init`. Plain object, no imports, so it loads without doki installed locally. */
 export function renderConfigTemplate(guess: Guess, agents: readonly ProjectAgent[]): string {
   const line = (key: string, value: string | undefined, example: string) =>
     value === undefined ? `  // ${key}: ${literal(example)},` : `  ${key}: ${literal(value)},`;
+  const testLines = guess.workspace
+    ? [
+        `  // ${guess.workspace.manager} workspace: test files under a package directory run there with its test script,`,
+        '  // {files} relative to the package. Check each command; exit code 125 from one means "cannot run here".',
+        '  // Packages whose tests cannot run on this machine can be left out with mine.exclude.',
+        '  testCommands: [',
+        ...guess.workspace.packages.map((p) => `    { match: ${literal(p)}, command: ${literal(packageTest(guess.workspace!.manager))} },`),
+        '  ],',
+        "  // Test files outside every package use testCommand.",
+        line('testCommand', undefined, 'npm test -- {files}'),
+      ]
+    : ["  // Shell command that runs tests; {files} expands to a task's test files.", line('testCommand', guess.testCommand, 'npm test -- {files}')];
   const agentLines = agents.length
     ? agents.map((a) => {
         const fields = [`id: ${literal(a.id)}`, `adapter: ${literal(a.adapter)}`];
@@ -76,8 +124,7 @@ export function renderConfigTemplate(guess: Guess, agents: readonly ProjectAgent
   return [
     '// Doki project settings. Every field is optional; command-line flags override them.',
     'export default {',
-    "  // Shell command that runs tests; {files} expands to a task's test files.",
-    line('testCommand', guess.testCommand, 'npm test -- {files}'),
+    ...testLines,
     '  // Run in every fresh checkout before tests or the agent.',
     line('setupCommand', guess.setupCommand, 'npm ci'),
     '  // Optional checks after the agent: a failing build, or broken existing tests, fail the run.',
@@ -89,6 +136,7 @@ export function renderConfigTemplate(guess: Guess, agents: readonly ProjectAgent
     '  timeouts: { agent: 30, test: 10, setup: 15 },',
     '  // Which commits doki mine keeps (defaults shown); sizes count lines and files in source and tests.',
     '  // mine: { since: "6m", minLines: 10, maxLines: 300, minFiles: 1, maxFiles: 8 },',
+    '  // Limit tasks to some paths: mine: { include: ["packages/**"], exclude: ["packages/server/**"] },',
     '  // Agent configs to compare: doki run --suite <name> --config <id>.',
     '  // Fields: id, adapter, model, params (host-specific options).',
     '  agents: [',
@@ -142,7 +190,9 @@ export async function initProject(repo: string, options: InitOptions = {}): Prom
   const configCreated = configFile === undefined;
   if (!configFile) {
     configFile = join(repo, (await isEsmPackage(repo)) ? 'doki.config.ts' : 'doki.config.mts');
-    await writeFile(configFile, renderConfigTemplate(await guessCommands(repo), options.agents ?? []), { flag: 'wx' });
+    const guess = await guessCommands(repo);
+    await writeFile(configFile, renderConfigTemplate(guess, options.agents ?? []), { flag: 'wx' });
+    return { configFile, configCreated, ...(guess.workspace ? { workspace: guess.workspace } : {}), gitignore: await updateGitignore(repo) };
   }
   return { configFile, configCreated, gitignore: await updateGitignore(repo) };
 }

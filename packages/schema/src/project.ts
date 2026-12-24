@@ -21,6 +21,16 @@ export interface RegressRules {
   maxRegressedTasks?: number;
 }
 
+/**
+ * A test command for part of a monorepo. Test files under a directory matching `match` run with
+ * `command` in that directory, `{files}` expanding to paths relative to it.
+ */
+export interface TestCommandRule {
+  /** Directory glob, e.g. `packages/*` or `web`. `*` matches within a path segment, `**` across segments. */
+  match: string;
+  command: string;
+}
+
 /** Which commits `doki mine` keeps. Sizes count changed lines and files in source and tests. */
 export interface MineRules {
   /** Oldest commit to consider: `6m`, `2w`, `30d`, `1y` or a git date. Default `6m`. */
@@ -29,12 +39,21 @@ export interface MineRules {
   maxLines?: number;
   minFiles?: number;
   maxFiles?: number;
+  /** Path globs: a commit is kept only if all its source and test files match one (a directory name matches what is under it). */
+  include?: string[];
+  /** Path globs: a commit touching a matching source or test file is left out. */
+  exclude?: string[];
 }
 
 /** Project settings from `doki.config.ts` (or .mjs/.js/.json) at the repository root. All fields are optional. */
 export interface ProjectConfig {
   /** Shell command that runs tests; `{files}` expands to the task's test files. */
   testCommand?: string;
+  /**
+   * Test commands per directory, for monorepos; the first rule whose `match` fits a test file wins.
+   * Test files no rule matches use `testCommand`. A test command exiting with 125 means "cannot run here".
+   */
+  testCommands?: TestCommandRule[];
   /**
    * Extra globs for files the tests read (fixtures, snapshots, ...), on top of the built-in patterns.
    * They travel with the acceptance tests. `*` matches within a path segment, `**` across segments.
@@ -62,6 +81,7 @@ const minutes = () => integer(1);
 export const validateProjectConfig = validator<ProjectConfig>(
   object<ProjectConfig>({
     testCommand: optional(string({ nonEmpty: true })),
+    testCommands: optional(array(object<TestCommandRule>({ match: string({ nonEmpty: true }), command: string({ nonEmpty: true }) }))),
     testSupport: optional(array(string({ nonEmpty: true }))),
     setupCommand: optional(string({ nonEmpty: true })),
     buildCommand: optional(string({ nonEmpty: true })),
@@ -83,6 +103,8 @@ export const validateProjectConfig = validator<ProjectConfig>(
         maxLines: optional(integer(0)),
         minFiles: optional(integer(0)),
         maxFiles: optional(integer(0)),
+        include: optional(array(string({ nonEmpty: true }))),
+        exclude: optional(array(string({ nonEmpty: true }))),
       }),
     ),
     agents: optional(
