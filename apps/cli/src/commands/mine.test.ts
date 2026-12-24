@@ -115,6 +115,42 @@ describe('doki mine', () => {
     expect(await mineHere(['--max-lines', '300', '--since', '2y'])).toContain('since 2y: 0 candidates');
   });
 
+  it('limits commits to paths from flags or doki.config and verifies with per-package commands', async () => {
+    repo = await createTempRepo([
+      { message: 'chore: initial import', files: { 'web/src/add.cjs': 'module.exports = (a, b) => a - b;\n' } },
+      {
+        message: 'fix: add numbers correctly',
+        files: {
+          'web/src/add.cjs': 'module.exports = (a, b) => a + b;\n',
+          'web/test/add.test.cjs': "if (require('../src/add.cjs')(1, 2) !== 3) process.exit(1);\n",
+        },
+      },
+      { message: 'feat: server handles the sum', files: { 'server/sum.go': lines(10), 'server/sum_test.go': lines(10) } },
+    ]);
+    const mineHere = async (args: string[]) => {
+      const out: string[] = [];
+      await run(['node', 'doki', 'mine', '--min-lines', '1', ...args], {
+        io: { out: (l) => out.push(l), err: () => {}, cwd: repo!.path },
+        adapters: [fakeAdapter()],
+      });
+      return out.join('\n');
+    };
+    expect(await mineHere(['--exclude', 'server'])).toMatch(/out-of-scope +1/);
+    const included = await mineHere(['--include', 'web', 'docs']);
+    expect(included).toContain('1 candidates, 2 excluded');
+    expect(included).toMatch(/Candidates:\n.*fix: add numbers correctly\n/);
+
+    writeFileSync(
+      join(repo.path, 'doki.config.json'),
+      JSON.stringify({ testCommands: [{ match: 'web', command: 'node {files}' }], mine: { include: ['web/**'] } }),
+    );
+    const verified = await mineHere(['--verify', '--repeat', '1']);
+    expect(verified).toContain('1 candidates, 2 excluded');
+    expect(verified).toContain('Verified 1 candidates: 1 accepted, 0 rejected');
+    // Flags replace the configured paths.
+    expect(await mineHere(['--include', 'server'])).toMatch(/Candidates:\n.*feat: server handles the sum\n/);
+  });
+
   it('requires a test command to verify', async () => {
     await expect(mine(['--verify'])).rejects.toMatchObject({ exitCode: 2 });
   });

@@ -57,6 +57,27 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${source}$`);
 }
 
+/** A directory glob without a trailing `/` or `/**`, so `web`, `web/` and `web/**` all name the directory. */
+const directoryGlob = (glob: string) => glob.replace(/(\/\*\*)+\/?$|\/+$/, '');
+
+/**
+ * The leading directory of `path` that `glob` matches, shortest first: `packages/*` gives `packages/a`
+ * for `packages/a/src/x.test.ts`. Undefined when no directory of the path matches.
+ */
+export function matchDirectory(glob: string, path: string): string | undefined {
+  const pattern = globToRegExp(directoryGlob(glob));
+  const segments = path.split('/');
+  for (let i = 1; i < segments.length; i++) {
+    const dir = segments.slice(0, i).join('/');
+    if (pattern.test(dir)) return dir;
+  }
+  return undefined;
+}
+
+/** Whether `path` matches `glob` itself or lies under a directory it matches. */
+export const pathMatches = (glob: string, path: string): boolean =>
+  globToRegExp(glob).test(path) || matchDirectory(glob, path) !== undefined;
+
 /**
  * Classifies a changed path. `binary` is decided by the caller from numstat.
  * `extraSupport` adds test-support patterns, e.g. from `globToRegExp`.

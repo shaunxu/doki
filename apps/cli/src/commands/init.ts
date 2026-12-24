@@ -26,7 +26,11 @@ export function registerInit(program: Command, { io, adapters }: CliContext): vo
       const { gitignore } = result;
       if (gitignore.status === 'unchanged') io.out(`${show(gitignore.path)} already ignores doki's local data`);
       else io.out(`${gitignore.status === 'created' ? 'Created' : 'Updated'} ${show(gitignore.path)}: ${gitignore.added.join(', ')}`);
+      if (result.workspace) {
+        io.out(`Found a ${result.workspace.manager} workspace (${result.workspace.packages.join(', ')}): testCommands runs each package's test script in its directory.`);
+        io.out('Check those commands; leave out packages whose tests cannot run here with mine.exclude.');
+      }
       io.out('Commit .doki/suites/ and .doki/configs/ to share suites; runs stay local.');
-      if (result.configCreated) io.out(`Next: check testCommand in ${show(result.configFile)}, then doki mine --verify`);
+      if (result.configCreated) io.out(`Next: check ${result.workspace ? 'testCommands' : 'testCommand'} in ${show(result.configFile)}, then doki mine --verify`);
     });
 }

@@ -27,6 +27,13 @@ describe('doki init', () => {
     expect(second).toContain(".gitignore already ignores doki's local data");
   });
 
+  it('points at per-package test commands in a workspace', async () => {
+    repo = await createTempRepo([{ message: 'init', files: { 'package.json': '{"workspaces":["packages/*"]}' } }]);
+    const out = await doki(['init']);
+    expect(out).toContain("Found a npm workspace (packages/*): testCommands runs each package's test script in its directory.");
+    expect(out).toContain('Next: check testCommands in doki.config.mts');
+  });
+
   it('leaves the agents list empty when no host is installed', async () => {
     repo = await createTempRepo([{ message: 'init', files: { 'a.txt': 'a' } }]);
     const out = await doki(['init'], false);

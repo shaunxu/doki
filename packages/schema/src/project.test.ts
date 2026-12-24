@@ -38,6 +38,17 @@ describe('project config', () => {
     if (!inverted.ok) expect(inverted.issues.map((i) => i.path)).toEqual(['mine.minLines', 'mine.minFiles']);
   });
 
+  it('accepts per-directory test commands and mine paths', () => {
+    const config = {
+      testCommands: [{ match: 'packages/*', command: 'pnpm test {files}' }],
+      mine: { include: ['packages/**'], exclude: ['packages/server'] },
+    };
+    expect(validateProjectConfig(config).ok).toBe(true);
+    const bad = validateProjectConfig({ testCommands: [{ match: '', command: 'x' }, { command: 'x' }], mine: { include: [''] } });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.issues.map((i) => i.path)).toEqual(['testCommands[0].match', 'testCommands[1].match', 'mine.include[0]']);
+  });
+
   it('rejects empty test-support globs', () => {
     const result = validateProjectConfig({ testSupport: ['ok/**', ''] });
     expect(result.ok).toBe(false);

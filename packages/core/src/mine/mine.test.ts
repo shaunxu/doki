@@ -103,6 +103,26 @@ describe('mine', () => {
     expect(reasons(find(result, 'build: regenerate api client'))).toEqual(['generated-only', 'no-source']);
   });
 
+  it('keeps only commits inside the include/exclude paths', async () => {
+    const r = await setup();
+    await r.commit({ message: 'feat: web search box', files: { 'web/search.ts': lines(20), 'web/search.test.ts': lines(10) } });
+    await r.commit({ message: 'feat: server search api', files: { 'server/search.go': lines(20), 'server/search_test.go': lines(10) } });
+    await r.commit({
+      message: 'feat: search across web and server',
+      files: { 'web/both.ts': lines(10), 'server/both.go': lines(10), 'web/both.test.ts': lines(10) },
+    });
+    await r.commit({ message: 'feat: legacy web widget', files: { 'web/legacy/w.ts': lines(20), 'web/legacy/w.test.ts': lines(10) } });
+    const result = await mine(r.path, { scope: { include: ['web'], exclude: ['web/legacy/**'] } });
+    expect(reasons(find(result, 'feat: web search box'))).toEqual([]);
+    expect(find(result, 'feat: server search api').excluded).toEqual([
+      { reason: 'out-of-scope', detail: 'server/search.go is outside the mine include/exclude paths' },
+    ]);
+    expect(reasons(find(result, 'feat: search across web and server'))).toEqual(['out-of-scope']);
+    expect(reasons(find(result, 'feat: legacy web widget'))).toEqual(['out-of-scope']);
+    // Without a scope everything is in.
+    expect(reasons(find(await mine(r.path), 'feat: server search api'))).toEqual([]);
+  });
+
   it('honours custom thresholds', async () => {
     const r = await setup();
     await r.commit({ message: 'feat: tiny tweak to the parser', files: { 'src/c.ts': 'c\n', 'src/c.test.ts': 'c\n' } });
