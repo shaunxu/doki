@@ -244,6 +244,7 @@ export default {
   regressionCommand: "pnpm test",         // 可选：项目原有测试被改坏判为失败
   repeat: 3,                              // doki run 每题的次数
   sandbox: "auto",                        // Agent 在哪个隔离器中运行：auto（默认）、隔离器名称或 none
+  workDir: "../doki-work",                // 可选：临时工作副本和私有 home 放在哪里，默认系统临时目录
   timeouts: { agent: 30, test: 10, setup: 15 },   // 分钟
   agents: [{ id: "claude-code", adapter: "claude-code", model: "..." }],
   regress: { maxPassRateDrop: 0.05, maxCostRatio: 1.2, maxRegressedTasks: 2 },   // doki regress 的达标规则
@@ -256,6 +257,12 @@ export default {
 - TS 配置依赖 Node 的类型剥离加载，只能用可擦除的语法。根目录 `package.json` 没有 `"type": "module"` 时，`.ts` 会让 Node 每次加载都打印模块类型警告，所以 `doki init` 此时生成 `doki.config.mts`。JS/TS 配置在进程内缓存，长期运行的界面需重启才能读到修改。
 - 优先级：命令行参数 > `doki.config` > 内置默认值。`doki run --config <id>` 依次查找 `--adapter` 定义的内联配置、`doki.config` 的 `agents`、账本中用过的配置。
 - `agents` 暂不支持规则文件/skill（`files`）。
+
+**工作目录**（`workDir`，core 的 `util/workdir.ts`）：fail-to-pass 验证的 worktree、Run 的工作副本（含参考检查）和私有 home 都建在工作目录下，默认是系统临时目录（`os.tmpdir()`）。有些机器的 `/tmp` 是很小的 tmpfs（占用内存），大型 monorepo 的工作副本加上安装的依赖很快会把它塞满，这时把 `workDir` 指到磁盘上的目录。
+- 写绝对路径，或相对仓库根目录的路径；目录不存在时自动创建。
+- 不能在仓库内：没有隔离器时，Agent 可以从仓库内的工作副本向上走到源仓库，从它的历史中读到参考答案。
+- `doki doctor` 显示工作目录和剩余空间（`workdir` 一行，`--json` 中为 `workDir`）：Linux 上是 tmpfs，或剩余空间少于 5 GB（`LOW_SPACE_BYTES`）时给出提示；配置无效（如在仓库内）时显示原因。
+- `--keep-worktrees` 保留的工作副本仍在 `.doki/runs/<id>/worktree`。
 
 **Monorepo**：
 - `testCommands` 按目录配置测试命令。每个测试文件用第一条 `match`（目录 glob，`web`、`web/`、`web/**` 等价）匹配到其上级目录的规则：在该目录中执行 `command`，`{files}` 展开为相对该目录的路径；没有规则匹配的测试文件用 `testCommand` 在根目录执行。一道题的测试分属多个目录时，按出现顺序拼成 `(cd a && …) && (cd b && …)`，遇到失败即停止。拼好的命令存入 `Task.testCommand`，运行和判卷时原样执行。逻辑在 core 的 `verify/test-command.ts`（`resolveTestCommand`）。

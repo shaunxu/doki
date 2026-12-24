@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { Command } from 'commander';
 import { CORE_VERSION, createDoki } from '@doki/core';
-import type { Doki, Sandbox } from '@doki/core';
+import type { Doki, Sandbox, WorkDirCheck } from '@doki/core';
 import type { AgentAdapter } from '@doki/schema';
 import { builtinAdapters } from './adapters.ts';
 import { registerInit } from './commands/init.ts';
@@ -85,9 +85,11 @@ export function createProgram(deps: CliDeps = {}): Command {
     .action(async (opts: { repo: string; json?: boolean }) => {
       const doki = createDoki({ repo: opts.repo, adapters, ...(sandboxes ? { sandboxes } : {}) });
       const [repo, agents, sandboxStatus] = await Promise.all([doki.repoInfo(), doki.detectAgents(), doki.checkSandboxes()]);
+      // A broken doki.config is reported by the next steps; the work directory check then falls back to the default.
+      const workDir: WorkDirCheck = await doki.checkWorkDir().catch((error: Error) => ({ path: '', exists: false, tmpfs: false, warnings: [error.message] }));
       const ledger = repo.isGitRepo && repo.head ? await ledgerProgress(doki) : NOTHING_YET;
       const next = nextSteps({ repo, agents, sandboxes: sandboxStatus, platform: process.platform, ...ledger });
-      const report = { cliVersion: CLI_VERSION, coreVersion: CORE_VERSION, repo, agents, sandboxes: sandboxStatus, next };
+      const report = { cliVersion: CLI_VERSION, coreVersion: CORE_VERSION, repo, agents, sandboxes: sandboxStatus, workDir, next };
 
       if (opts.json) {
         io.out(JSON.stringify(report, null, 2));
@@ -108,6 +110,9 @@ export function createProgram(deps: CliDeps = {}): Command {
         io.out(`sandbox ${sandbox.kind.padEnd(11)} ${status}`);
       }
       if (sandboxStatus.length === 0) io.out('sandbox none available yet: agents run directly on this machine');
+      const free = workDir.freeBytes !== undefined ? `  ${(workDir.freeBytes / 1024 ** 3).toFixed(1)} GB free` : '';
+      if (workDir.warnings.length === 0) io.out(`workdir ${workDir.path}  ✓${free}`);
+      else for (const [i, warning] of workDir.warnings.entries()) io.out(`${i === 0 ? `workdir ${workDir.path || '?'}  !` : '         '} ${warning}`);
       for (const [i, step] of next.entries()) io.out(`${i === 0 ? 'next' : '    '}   ${step}`);
     });
 

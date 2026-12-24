@@ -54,6 +54,8 @@ export interface RunSuiteOptions {
   sandbox?: Sandbox;
   /** The home directory host files (login, settings) are copied from into a sandbox. Default: the user's. */
   userHome?: string;
+  /** Where each run's working copy and private home go. Default: the system temp directory. */
+  workDir?: string;
   signal?: AbortSignal;
   onEvent?: EventSink<RunEvent>;
   /** Injectable clock and id source for tests. */
@@ -189,7 +191,7 @@ async function checkReference(repo: string, task: Task, options: RunSuiteOptions
   };
   let checkout;
   try {
-    checkout = await createIsolatedCheckout(repo, task.referenceCommit);
+    checkout = await createIsolatedCheckout(repo, task.referenceCommit, undefined, options.workDir);
   } catch (error) {
     return { check: { acceptance: false }, log: `cannot check out ${task.referenceCommit}: ${(error as Error).message}\n` };
   }
@@ -249,7 +251,7 @@ async function prepareAgent(repo: string, task: Task, checkout: string, ctx: Run
     };
   }
   const userHome = ctx.userHome ?? homedir();
-  const home = await preparePrivateHome(ctx.adapter.sandbox, userHome);
+  const home = await preparePrivateHome(ctx.adapter.sandbox, userHome, ctx.workDir);
   try {
     const workdir = sandbox.workdir(checkout);
     const homePath = sandbox.homePath?.(home.dir, userHome) ?? userHome;
@@ -311,7 +313,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
   let worktree;
   try {
     // Kept working copies live next to the run's artifacts so the whole scene stays together.
-    worktree = await createIsolatedCheckout(ledger.repo, task.baseCommit, ctx.keepWorktrees ? artifact('worktree') : undefined);
+    worktree = await createIsolatedCheckout(ledger.repo, task.baseCommit, ctx.keepWorktrees ? artifact('worktree') : undefined, ctx.workDir);
   } catch (error) {
     return finish('error', { error: `cannot check out ${task.baseCommit}: ${(error as Error).message}` });
   }

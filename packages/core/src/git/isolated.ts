@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { makeTempDir } from '../util/workdir.ts';
 import { dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { git } from './git.ts';
@@ -20,9 +20,10 @@ export interface IsolatedCheckout {
  * A standalone repository holding `commit` and its ancestors only: no later commits,
  * no other branches or tags, no link back to the source repository. Unlike a worktree,
  * an agent working here cannot find the reference solution in git history.
+ * It goes in `dir` if given, else in a new directory in `workDir` (default: the system temp directory).
  */
-export async function createIsolatedCheckout(repo: string, commit: string, dir?: string): Promise<IsolatedCheckout> {
-  const path = dir ?? (await mkdtemp(join(tmpdir(), 'doki-run-')));
+export async function createIsolatedCheckout(repo: string, commit: string, dir?: string, workDir?: string): Promise<IsolatedCheckout> {
+  const path = dir ?? (await makeTempDir('doki-run-', workDir));
   const remove = () => rm(path, { recursive: true, force: true });
   const tempRef = `refs/doki/tmp/${randomBytes(6).toString('hex')}`;
   try {

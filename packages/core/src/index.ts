@@ -23,4 +23,6 @@ export type { IsolatedCheckout } from './git/isolated.ts';
 export type { Worktree } from './git/worktree.ts';
 export { fillTestCommand, runCommand, runShell, shellQuote } from './util/process.ts';
 export type { ShellOptions, ShellResult } from './util/process.ts';
+export { LOW_SPACE_BYTES, checkWorkDir, makeTempDir, resolveWorkDir, workDirWarnings } from './util/workdir.ts';
+export type { WorkDirCheck, WorkDirStats } from './util/workdir.ts';
 export { canonicalJson, hashConfig, sha256Hex } from './util/hash.ts';

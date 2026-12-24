@@ -49,6 +49,11 @@ describe('project config', () => {
     if (!bad.ok) expect(bad.issues.map((i) => i.path)).toEqual(['testCommands[0].match', 'testCommands[1].match', 'mine.include[0]']);
   });
 
+  it('accepts a work directory', () => {
+    expect(validateProjectConfig({ workDir: '../doki-work' }).ok).toBe(true);
+    expect(validateProjectConfig({ workDir: '' }).ok).toBe(false);
+  });
+
   it('rejects empty test-support globs', () => {
     const result = validateProjectConfig({ testSupport: ['ok/**', ''] });
     expect(result.ok).toBe(false);

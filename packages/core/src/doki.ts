@@ -18,6 +18,7 @@ import type { RunFilter } from './ledger/ledger.ts';
 import type { Verdict } from '@doki/schema';
 import { initProject, type InitOptions, type InitResult } from './config/init.ts';
 import { loadProjectConfig, type LoadedProjectConfig } from './config/load.ts';
+import { checkWorkDir, resolveWorkDir, type WorkDirCheck } from './util/workdir.ts';
 import {
   addManualTask,
   createDraft,
@@ -54,11 +55,14 @@ export interface Doki {
   init(options?: InitOptions): Promise<InitResult>;
   /** The validated `doki.config` of the repository, or undefined if there is none. */
   projectConfig(): Promise<LoadedProjectConfig | undefined>;
+  /** Where temporary checkouts go (`workDir` in doki.config, else the system temp directory), and whether it has room. */
+  checkWorkDir(): Promise<WorkDirCheck>;
   /** Scans git history for commits that could become tasks. Never runs code or calls a model. */
   mine(options?: MineOptions): Promise<MineResult>;
   /**
    * Fail-to-pass check of each target in a throwaway worktree. Runs the configured test command; never calls a model.
-   * Complete command output goes to `.doki/verify/<commit>/` unless `logDir` says otherwise.
+   * Complete command output goes to `.doki/verify/<commit>/` unless `logDir` says otherwise; worktrees go to
+   * `workDir` from doki.config unless the options say otherwise.
    */
   verify(targets: readonly VerifyTarget[], options: VerifyOptions): Promise<VerifyResult[]>;
   /** Stores the candidates that passed verification in `.doki/candidates.json` for drafting. */
@@ -103,11 +107,19 @@ export function createDoki(options: DokiOptions): Doki {
     checkSandboxes: () => checkSandboxes(sandboxes),
     init: (options) => initProject(repo, options),
     projectConfig: () => loadProjectConfig(repo),
+    async checkWorkDir() {
+      return checkWorkDir(resolveWorkDir(repo, (await loadProjectConfig(repo))?.config.workDir));
+    },
     mine(options) {
       return mine(repo, options);
     },
-    verify(targets, options) {
-      return verify(repo, targets, { logDir: join(dokiDir(repo), VERIFY_DIR), ...options });
+    async verify(targets, options) {
+      const workDir = (await loadProjectConfig(repo))?.config.workDir;
+      return verify(repo, targets, {
+        logDir: join(dokiDir(repo), VERIFY_DIR),
+        ...(workDir !== undefined ? { workDir: resolveWorkDir(repo, workDir) } : {}),
+        ...options,
+      });
     },
     storeVerified: (candidates, results) => storeVerified(repo, candidates, results),
     draftSuite: (options) => createDraft(repo, options),

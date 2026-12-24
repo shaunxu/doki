@@ -39,6 +39,8 @@ export interface VerifyOptions extends TestCommands {
    * A commit's directory is replaced each time it is verified.
    */
   logDir?: string;
+  /** Where the throwaway worktrees go. Default: the system temp directory. */
+  workDir?: string;
 }
 
 /** A commit to verify; a mine `Candidate` fits. */
@@ -198,7 +200,7 @@ export async function verifyCandidate(repo: string, target: VerifyTarget, option
     }
 
     return { ...base, testFiles, testCommand, accepted: true };
-  });
+  }, options.workDir);
 }
 
 /** Verifies candidates one at a time, so test suites never compete for ports or CPU. */

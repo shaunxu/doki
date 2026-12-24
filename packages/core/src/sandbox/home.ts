@@ -1,8 +1,8 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { tmpdir } from 'node:os';
 import { dirname, join, normalize, isAbsolute } from 'node:path';
 import type { HomeFile, SandboxNeeds } from '@doki/schema';
+import { makeTempDir } from '../util/workdir.ts';
 
 export interface PrivateHome {
   /** The directory to use as the agent's home. */
@@ -83,10 +83,10 @@ function relativePath(path: string): string {
 
 /**
  * A fresh home directory for one sandboxed run holding only what the host declared it needs,
- * copied from `userHome` and filtered: login, not history.
+ * copied from `userHome` and filtered: login, not history. Created in `workDir` (default: the system temp directory).
  */
-export async function preparePrivateHome(needs: SandboxNeeds | undefined, userHome: string): Promise<PrivateHome> {
-  const root = await mkdtemp(join(tmpdir(), 'doki-home-'));
+export async function preparePrivateHome(needs: SandboxNeeds | undefined, userHome: string, workDir?: string): Promise<PrivateHome> {
+  const root = await makeTempDir('doki-home-', workDir);
   const dir = join(root, 'home');
   const tmp = join(root, 'tmp');
   const copied: string[] = [];
