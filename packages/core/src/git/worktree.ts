@@ -1,6 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { makeTempDir } from '../util/workdir.ts';
 import { git } from './git.ts';
 
 export interface Worktree {
@@ -10,9 +9,12 @@ export interface Worktree {
   remove(): Promise<void>;
 }
 
-/** Creates a detached worktree of `repo` at `commit` in a fresh directory (a temp dir unless `dir` is given). */
-export async function createWorktree(repo: string, commit: string, dir?: string): Promise<Worktree> {
-  const path = dir ?? (await mkdtemp(join(tmpdir(), 'doki-wt-')));
+/**
+ * Creates a detached worktree of `repo` at `commit` in a fresh directory: `dir` if given, else a new
+ * directory in `workDir` (default: the system temp directory).
+ */
+export async function createWorktree(repo: string, commit: string, dir?: string, workDir?: string): Promise<Worktree> {
+  const path = dir ?? (await makeTempDir('doki-wt-', workDir));
   await git(repo, ['worktree', 'add', '--detach', '--force', path, commit]);
   return {
     path,
@@ -27,9 +29,9 @@ export async function createWorktree(repo: string, commit: string, dir?: string)
   };
 }
 
-/** Runs `fn` in a temporary worktree and always removes it afterwards. */
-export async function withWorktree<T>(repo: string, commit: string, fn: (worktree: Worktree) => Promise<T>): Promise<T> {
-  const worktree = await createWorktree(repo, commit);
+/** Runs `fn` in a temporary worktree (in `workDir`, default the system temp directory) and always removes it afterwards. */
+export async function withWorktree<T>(repo: string, commit: string, fn: (worktree: Worktree) => Promise<T>, workDir?: string): Promise<T> {
+  const worktree = await createWorktree(repo, commit, undefined, workDir);
   try {
     return await fn(worktree);
   } finally {

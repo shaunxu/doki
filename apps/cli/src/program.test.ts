@@ -1,3 +1,6 @@
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTempRepo, fakeAdapter, type TempRepo } from '@doki/testkit';
 import type { Sandbox } from '@doki/core';
@@ -47,6 +50,17 @@ describe('doki doctor', () => {
     await run(['node', 'doki', 'doctor', '--json'], { io: { out: (l) => out.push(l), err: () => {}, cwd: repo.path }, adapters: [fakeAdapter()], sandboxes: [] });
     const next: string[] = JSON.parse(out.join('\n')).next;
     expect(next).toEqual([expect.stringMatching(/^fix the ledger in \.doki\/: .*v1\.json/)]);
+  });
+
+  it('checks the work directory, from doki.config when set', async () => {
+    const report = JSON.parse(await doctor(['--json']));
+    expect(report.workDir).toMatchObject({ path: tmpdir(), exists: true });
+    expect(await doctor([])).toMatch(/^workdir /m);
+
+    writeFileSync(join(repo!.path, 'doki.config.json'), JSON.stringify({ workDir: 'tmp' }));
+    const out: string[] = [];
+    await run(['node', 'doki', 'doctor'], { io: { out: (l) => out.push(l), err: () => {}, cwd: repo!.path }, adapters: [fakeAdapter()], sandboxes: [] });
+    expect(out.join('\n')).toMatch(/^workdir \? {2}! workDir "tmp" is inside the repository/m);
   });
 
   it('includes the next steps in the JSON report', async () => {

@@ -72,6 +72,12 @@ export interface ProjectConfig {
   agents?: ProjectAgent[];
   regress?: RegressRules;
   mine?: MineRules;
+  /**
+   * Where doki creates its throwaway checkouts and private homes: an absolute path, or one relative to
+   * the repository root, outside the repository. Default: the system temp directory. Point it at a disk
+   * when the temp directory is small or memory-backed (tmpfs) and the project installs large dependencies.
+   */
+  workDir?: string;
   /** Sandbox for the agent: `auto` (the lightweight one for this platform), a sandbox name, or `none`. */
   sandbox?: string;
 }
@@ -88,6 +94,7 @@ export const validateProjectConfig = validator<ProjectConfig>(
     regressionCommand: optional(string({ nonEmpty: true })),
     repeat: optional(integer(1)),
     sandbox: optional(string({ nonEmpty: true })),
+    workDir: optional(string({ nonEmpty: true })),
     timeouts: optional(object<ProjectTimeouts>({ agent: optional(minutes()), test: optional(minutes()), setup: optional(minutes()) })),
     regress: optional(
       object<RegressRules>({

@@ -2,6 +2,7 @@ import type { AgentAdapter, AgentConfig, Run } from '@doki/schema';
 import { loadProjectConfig } from '../config/load.ts';
 import { openLedger } from '../ledger/ledger.ts';
 import { runSuite, type RunSuiteOptions } from './runner.ts';
+import { resolveWorkDir } from '../util/workdir.ts';
 import { AUTO_SANDBOX, BUILTIN_SANDBOXES, resolveSandbox, type Sandbox } from '../sandbox/sandbox.ts';
 
 export interface StartRunOptions extends Omit<RunSuiteOptions, 'suite' | 'config' | 'adapter' | 'sandbox'> {
@@ -23,7 +24,7 @@ export const DEFAULT_SANDBOX = AUTO_SANDBOX;
 /**
  * Resolves suite, config and adapter, then runs the suite and records every run in the ledger.
  * The config comes from `define`, else the `agents` of `doki.config`, else the ledger (configs used before).
- * Options left unset fall back to `doki.config` (repeat, setup command, timeouts).
+ * Options left unset fall back to `doki.config` (repeat, setup command, timeouts, work directory).
  */
 export async function startRun(
   repo: string,
@@ -62,6 +63,7 @@ export async function startRun(
       ...(project.timeouts?.agent !== undefined ? { agentTimeoutMs: project.timeouts.agent * MINUTE } : {}),
       ...(project.timeouts?.test !== undefined ? { testTimeoutMs: project.timeouts.test * MINUTE } : {}),
       ...(project.timeouts?.setup !== undefined ? { setupTimeoutMs: project.timeouts.setup * MINUTE } : {}),
+      ...(project.workDir !== undefined ? { workDir: resolveWorkDir(repo, project.workDir) } : {}),
     };
     const given = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
     return await runSuite(ledger, { ...defaults, ...given, suite, config, adapter, sandbox });

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTempRepo, type TempRepo } from '@doki/testkit';
@@ -208,5 +208,17 @@ describe('verify', () => {
     expect(skipped.attempts.map((a) => [a.phase, a.exitCode])).toEqual([['reference', 125]]);
 
     await expect(verifyCandidate(r.path, target(fix, parent), {})).rejects.toThrow(/testCommand or testCommands/);
+  });
+  it('creates its worktrees in the given work directory', async () => {
+    const { r, parent } = await setup();
+    const fix = await r.commit({ message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } });
+    const workDir = join(r.path, '..', `${r.path.split('/').pop()}-work`);
+    try {
+      const result = await verifyCandidate(r.path, target(fix, parent), { testCommand: 'pwd -P', repeat: 1, workDir });
+      expect(result.attempts[0]?.outputTail.trim()).toMatch(new RegExp(`/${r.path.split('/').pop()}-work/doki-wt-[^/]+$`));
+      expect(readdirSync(workDir)).toEqual([]);
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
   });
 });

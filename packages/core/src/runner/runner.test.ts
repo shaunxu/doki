@@ -96,6 +96,21 @@ describe('runSuite', () => {
     ]);
   });
 
+  it('puts working copies in the given work directory', async () => {
+    const { suite, ledger: l } = await setup();
+    const workDir = await mkdtemp(join(tmpdir(), 'doki-runner-work-'));
+    try {
+      const where = scripted("console.log('cwd=' + require('node:fs').realpathSync(process.cwd()))");
+      const [run] = await runSuite(l, { suite, config, adapter: where, repeat: 1, workDir });
+      const trace = await readFile(join(l.runDir(run!.id), 'agent-output.log'), 'utf8');
+      expect(trace).toContain(`cwd=${join(await realpath(workDir), 'doki-run-')}`);
+      // Everything is cleaned up afterwards.
+      expect(readdirSync(workDir)).toEqual([]);
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
+  });
+
   it('copies the test data in with the tests, after the agent', async () => {
     repo = await createTempRepo([{ message: 'feat: add', files: { 'src/add.cjs': addV1 } }]);
     const base = await repo.git('rev-parse', 'HEAD');
