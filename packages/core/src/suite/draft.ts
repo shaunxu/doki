@@ -32,6 +32,8 @@ export interface DraftOrigin {
   draftPrompt: string;
   /** Files the reference commit changed. */
   changedFiles: string[];
+  /** Code-like identifiers the reference change adds; a prompt naming one may give the answer away. */
+  addedIdentifiers?: string[];
   manual?: boolean;
 }
 
@@ -55,25 +57,35 @@ export function moduleOf(files: readonly ChangedFile[]): string | undefined {
   return slash > 0 ? top.path.slice(0, slash) : undefined;
 }
 
-/** A readable, unique task id such as `trim-usernames-before-lookup-a1b2c3d`. */
-export function taskId(subject: string, commit: string): string {
-  const slug = subject
-    .replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, '')
-    .replace(/\(#\d+\)/g, '')
+const slugify = (text: string) =>
+  text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
     .replace(/-+$/, '');
+
+/** Path segments that say nothing about what a module does. */
+const GENERIC_SEGMENTS = new Set(['src', 'lib', 'app', 'apps', 'packages', 'pkg', 'internal', 'components', 'features', 'modules', 'source']);
+
+/**
+ * A readable, unique task id such as `trim-usernames-before-lookup-a1b2c3d`. When the subject has no
+ * ASCII words (e.g. a Chinese commit message), the module the change touches names it instead:
+ * `mobile-work-home-a1b2c3d` for `mobile/src/work/home`.
+ */
+export function taskId(subject: string, commit: string, module?: string): string {
+  const fromSubject = slugify(subject.replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, '').replace(/\(#\d+\)/g, ''));
+  const fromModule = module ? slugify(module.split('/').filter((s) => !GENERIC_SEGMENTS.has(s.toLowerCase())).join('-')) : '';
+  const slug = fromSubject || fromModule;
   return slug ? `${slug}-${commit.slice(0, 7)}` : commit.slice(0, 7);
 }
 
-export function entryFromCandidate(candidate: VerifiedCandidate, iface: TaskInterface[] = []): DraftEntry {
-  const prompt = draftPrompt(candidate.subject, candidate.body, candidate.files.map((f) => f.path));
+export function entryFromCandidate(candidate: VerifiedCandidate, iface: TaskInterface[] = [], identifiers: string[] = []): DraftEntry {
+  const prompt = draftPrompt(candidate.subject, candidate.body, candidate.files.map((f) => f.path), identifiers);
   const module = moduleOf(candidate.files);
   return {
     task: {
-      id: taskId(candidate.subject, candidate.commit),
+      id: taskId(candidate.subject, candidate.commit, module),
       baseCommit: candidate.parent ?? '',
       referenceCommit: candidate.commit,
       prompt,
@@ -90,6 +102,7 @@ export function entryFromCandidate(candidate: VerifiedCandidate, iface: TaskInte
       date: candidate.date,
       draftPrompt: prompt,
       changedFiles: candidate.files.map((f) => f.path),
+      ...(identifiers.length > 0 ? { addedIdentifiers: identifiers } : {}),
     },
   };
 }
@@ -109,12 +122,13 @@ export interface ManualEntryInput {
   id?: string;
   interface?: TaskInterface[];
   supportFiles?: string[];
+  addedIdentifiers?: string[];
 }
 
 export function manualEntry(input: ManualEntryInput): DraftEntry {
   return {
     task: {
-      id: input.id ?? taskId(input.subject, input.commit),
+      id: input.id ?? taskId(input.subject, input.commit, input.module),
       baseCommit: input.parent,
       referenceCommit: input.commit,
       prompt: input.prompt,
@@ -126,7 +140,14 @@ export function manualEntry(input: ManualEntryInput): DraftEntry {
       ...(input.supportFiles?.length ? { supportFiles: input.supportFiles } : {}),
       testCommand: input.testCommand,
     },
-    origin: { subject: input.subject, date: input.date, draftPrompt: '', changedFiles: input.changedFiles, manual: true },
+    origin: {
+      subject: input.subject,
+      date: input.date,
+      draftPrompt: '',
+      changedFiles: input.changedFiles,
+      ...(input.addedIdentifiers?.length ? { addedIdentifiers: input.addedIdentifiers } : {}),
+      manual: true,
+    },
   };
 }
 
@@ -136,14 +157,21 @@ export function manualEntry(input: ManualEntryInput): DraftEntry {
  */
 export async function draftSuite(
   candidates: readonly VerifiedCandidate[],
-  options: StratifyOptions & { createdAt: string; interfaceOf?: (candidate: VerifiedCandidate) => Promise<TaskInterface[]> },
+  options: StratifyOptions & {
+    createdAt: string;
+    interfaceOf?: (candidate: VerifiedCandidate) => Promise<TaskInterface[]>;
+    /** Identifiers each pick's reference change adds (read from git by the caller). */
+    identifiersOf?: (candidate: VerifiedCandidate) => Promise<string[]>;
+  },
 ): Promise<Draft> {
   const pool = candidates
     .filter((c) => c.verification.accepted && c.parent)
     .map((c) => ({ candidate: c, type: c.type, difficulty: c.difficulty, module: moduleOf(c.files), date: c.date }));
   const picked = stratify(pool, options);
   const entries = await Promise.all(
-    picked.map(async (p) => entryFromCandidate(p.candidate, (await options.interfaceOf?.(p.candidate)) ?? [])),
+    picked.map(async (p) =>
+      entryFromCandidate(p.candidate, (await options.interfaceOf?.(p.candidate)) ?? [], (await options.identifiersOf?.(p.candidate)) ?? []),
+    ),
   );
   return { version: 1, createdAt: options.createdAt, entries };
 }
@@ -190,7 +218,15 @@ export function reviewDraft(input: unknown): DraftReview {
     const prompt = isRecord(raw) && typeof raw['prompt'] === 'string' ? raw['prompt'] : '';
     const changed = Array.isArray(origin['changedFiles']) ? origin['changedFiles'].filter((f): f is string => typeof f === 'string') : [];
     const draft = typeof origin['draftPrompt'] === 'string' && origin['draftPrompt'] ? origin['draftPrompt'] : undefined;
-    items.push({ id, errors: itemErrors, warnings: checkPrompt(prompt, changed, draft) });
+    const identifiers = Array.isArray(origin['addedIdentifiers'])
+      ? origin['addedIdentifiers'].filter((f): f is string => typeof f === 'string')
+      : [];
+    const context = {
+      ...(draft !== undefined ? { draft } : {}),
+      addedIdentifiers: identifiers,
+      ...(result.ok && result.value.interface ? { interface: result.value.interface } : {}),
+    };
+    items.push({ id, errors: itemErrors, warnings: checkPrompt(prompt, changed, context) });
   });
 
   const ok = errors.length === 0 && items.every((item) => item.errors.length === 0);

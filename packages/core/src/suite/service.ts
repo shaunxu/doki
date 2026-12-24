@@ -3,7 +3,8 @@ import { openLedger } from '../ledger/ledger.ts';
 import { existingPaths } from '../git/worktree.ts';
 import { inspectCommit, type Candidate } from '../mine/mine.ts';
 import type { VerifyResult } from '../verify/verify.ts';
-import { draftSuite, manualEntry, nextSuiteVersion, reviewDraft, type Draft, type DraftEntry, type DraftReview } from './draft.ts';
+import { draftSuite, manualEntry, moduleOf, nextSuiteVersion, reviewDraft, type Draft, type DraftEntry, type DraftReview } from './draft.ts';
+import { tryAddedIdentifiers } from './identifiers.ts';
 import { tryExtractInterface } from './interface.ts';
 import { LEAK_WARNINGS } from './prompt.ts';
 import { loadCandidates, loadDraft, saveCandidates, saveDraft } from './store.ts';
@@ -46,6 +47,8 @@ export async function createDraft(
         sourceFiles: c.files.filter((f) => f.kind === 'source').map((f) => f.path),
         testFiles: c.verification.testFiles,
       }),
+    identifiersOf: (c) =>
+      tryAddedIdentifiers(repo, { commit: c.commit, parent: c.parent!, sourceFiles: c.files.filter((f) => f.kind === 'source').map((f) => f.path) }),
   });
   await saveDraft(repo, draft);
   return { draft, review: reviewDraft(draft), available: store.candidates.length };
@@ -68,6 +71,8 @@ export interface ManualTaskInput {
 export async function addManualTask(repo: string, input: ManualTaskInput): Promise<{ entry: DraftEntry; review: DraftReview }> {
   const info = await inspectCommit(repo, input.commit, input.testSupport ? { testSupport: input.testSupport } : {});
   if (!info.parent) throw new Error(`commit ${input.commit} has no parent to start from`);
+  const sourceFiles = info.files.filter((f) => f.kind === 'source').map((f) => f.path);
+  const module = input.module ?? moduleOf(info.files);
   const entry = manualEntry({
     commit: info.commit,
     parent: info.parent,
@@ -80,8 +85,9 @@ export async function addManualTask(repo: string, input: ManualTaskInput): Promi
     testCommand: input.testCommand,
     type: input.type ?? info.type,
     difficulty: input.difficulty ?? info.difficulty,
-    ...(input.module ? { module: input.module } : {}),
+    ...(module ? { module } : {}),
     ...(input.id ? { id: input.id } : {}),
+    addedIdentifiers: await tryAddedIdentifiers(repo, { commit: info.commit, parent: info.parent, sourceFiles }),
     interface: await tryExtractInterface(repo, {
       commit: info.commit,
       parent: info.parent,
