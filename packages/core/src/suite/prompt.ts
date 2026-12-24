@@ -1,4 +1,5 @@
 import type { Task } from '@doki/schema';
+import { mentionedIdentifiers } from './identifiers.ts';
 
 const TRAILER = /^[A-Za-z-]+: .+$/;
 
@@ -33,7 +34,7 @@ export function taskPrompt(task: Pick<Task, 'prompt' | 'interface'>): string {
 }
 const LINE_REFERENCE = /\b(line|lines|ln\.?)\s*\d+|\bL\d+\b|\.[a-z0-9]{1,5}:\d+\b/i;
 
-export const PROMPT_WARNINGS = ['mentions-file', 'mentions-line', 'too-short', 'unedited-draft'] as const;
+export const PROMPT_WARNINGS = ['mentions-file', 'mentions-line', 'mentions-identifier', 'too-short', 'unedited-draft'] as const;
 export type PromptWarningCode = (typeof PROMPT_WARNINGS)[number];
 
 export interface PromptWarning {
@@ -44,7 +45,7 @@ export interface PromptWarning {
 }
 
 /** Warnings that hint the prompt gives the answer away; `suite save` refuses them without --force. */
-export const LEAK_WARNINGS: readonly PromptWarningCode[] = ['mentions-file', 'mentions-line'];
+export const LEAK_WARNINGS: readonly PromptWarningCode[] = ['mentions-file', 'mentions-line', 'mentions-identifier'];
 
 /** Section headings whose text explains why a change was needed; every other section is dropped from drafts. */
 const MOTIVATION_HEADING =
@@ -75,9 +76,14 @@ const namesFile = (line: string, changedFiles: readonly string[]) => mentionedFi
  * Commit bodies of squash merges are often whole PR descriptions that spell out the implementation,
  * so only the parts that explain the need are kept: text before the first heading and sections whose
  * heading reads like background or motivation. Code blocks, checklists, issue links, trailers and
- * lines naming changed files are dropped too.
+ * lines naming changed files or identifiers the reference change adds are dropped too.
  */
-export function draftPrompt(subject: string, body: string, changedFiles: readonly string[] = []): string {
+export function draftPrompt(
+  subject: string,
+  body: string,
+  changedFiles: readonly string[] = [],
+  addedIdentifiers: readonly string[] = [],
+): string {
   const title = subject
     .replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, '')
     .replace(/\s*\(#\d+\)\s*$/, '')
@@ -93,6 +99,7 @@ export function draftPrompt(subject: string, body: string, changedFiles: readonl
     }
     const text = line.trim();
     if (!keepSection || TRAILER.test(text) || NOISE.some((re) => re.test(text)) || namesFile(text, changedFiles)) continue;
+    if (mentionedIdentifiers(text, addedIdentifiers).length > 0) continue;
     kept.push(line);
   }
   const details = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -116,10 +123,26 @@ function excerpt(prompt: string, test: (line: string) => boolean): string | unde
   return line.length > 120 ? `${line.slice(0, 117)}...` : line;
 }
 
+/** What `checkPrompt` knows about the reference change besides the files it touched. */
+export interface PromptContext {
+  /** The generated draft, to tell whether the user rewrote it. */
+  draft?: string;
+  /** Identifiers the reference change adds (`addedIdentifiers`). */
+  addedIdentifiers?: readonly string[];
+  /**
+   * The task's interface. The agent sees these paths and declarations anyway, so a prompt naming them
+   * gives nothing away: a test may need a new file at a fixed path, for instance.
+   */
+  interface?: Task['interface'];
+}
+
 /** Basic checks that a prompt does not leak the answer, given the files the reference commit changed. */
-export function checkPrompt(prompt: string, changedFiles: readonly string[], draft?: string): PromptWarning[] {
+export function checkPrompt(prompt: string, changedFiles: readonly string[], context: PromptContext = {}): PromptWarning[] {
   const warnings: PromptWarning[] = [];
-  const mentioned = mentionedFiles(prompt, changedFiles);
+  const shown = context.interface ?? [];
+  const shownPaths = new Set(shown.map((f) => f.path));
+  const shownText = shown.flatMap((f) => f.declarations).join('\n');
+  const mentioned = mentionedFiles(prompt, changedFiles.filter((f) => !shownPaths.has(f)));
   if (mentioned.length > 0) {
     const hit = excerpt(prompt, (line) => mentionedFiles(line, mentioned).length > 0);
     warnings.push({ code: 'mentions-file', message: `names changed file(s): ${mentioned.join(', ')}`, ...(hit ? { excerpt: hit } : {}) });
@@ -128,7 +151,17 @@ export function checkPrompt(prompt: string, changedFiles: readonly string[], dra
     const hit = excerpt(prompt, (line) => LINE_REFERENCE.test(line));
     warnings.push({ code: 'mentions-line', message: 'refers to a line number', ...(hit ? { excerpt: hit } : {}) });
   }
+  const identifiers = mentionedIdentifiers(prompt, (context.addedIdentifiers ?? []).filter((n) => mentionedIdentifiers(shownText, [n]).length === 0));
+  if (identifiers.length > 0) {
+    const hit = excerpt(prompt, (line) => mentionedIdentifiers(line, identifiers).length > 0);
+    warnings.push({
+      code: 'mentions-identifier',
+      message: `names code the reference change adds: ${identifiers.join(', ')}`,
+      ...(hit ? { excerpt: hit } : {}),
+    });
+  }
   if (prompt.trim().length < 20) warnings.push({ code: 'too-short', message: 'is too short to describe the task' });
+  const { draft } = context;
   if (draft !== undefined && prompt.trim() === draft.trim()) {
     warnings.push({ code: 'unedited-draft', message: 'is still the generated draft; rewrite it the way you would brief an agent' });
   }

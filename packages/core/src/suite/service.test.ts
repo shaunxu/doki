@@ -104,6 +104,7 @@ describe('suite workflow', () => {
     });
     expect(entry.task).toMatchObject({ referenceCommit: head, type: 'bugfix', difficulty: 'easy', id: `handle-empty-queries-${head.slice(0, 7)}` });
     expect(entry.origin.manual).toBe(true);
+    expect(entry.task.module).toBe('src/search');
     expect(review.ok).toBe(true);
     expect(review.items).toHaveLength(1);
   });
@@ -138,7 +139,8 @@ describe('suite workflow', () => {
     expect(entry.task.interface).toEqual([
       { path: 'src/tax/rate.ts', newFile: true, declarations: ['export function rateFor(country: string): number'] },
     ]);
-    // Drafted tasks whose tests use no parsable declarations carry no interface.
+    // (The temporary repository also commits .doki/ files, so other names show up too.)
+    expect(entry.origin.addedIdentifiers).toContain('rateFor');    // Drafted tasks whose tests use no parsable declarations carry no interface.
     const { draft } = await createDraft(r.path, { size: 2, replace: true });
     expect(draft.entries.every((e) => e.task.interface === undefined)).toBe(true);
   });

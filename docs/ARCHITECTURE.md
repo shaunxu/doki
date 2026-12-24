@@ -281,7 +281,13 @@ export default {
 
 题面确认采用“编辑文件”的方式：core 不读取输入，交互式确认以后可以由 TUI 或 Web 界面在同一套 API 上实现。
 
-**题面草稿**（`suite/prompt.ts` 的 `draftPrompt`）：取提交标题（去掉类型前缀和 PR 编号），正文只保留第一个 Markdown 标题之前的文字和标题像背景/动机/问题的小节（如“背景”“Why”“Motivation”“Problem”）；代码块、勾选清单、`Refs #N` 之类的 Issue 链接、机器人页脚、trailer，以及提到改动文件的行都会去掉。`suite review` 报告泄露时附上触发警告的那一行（`> ...`），方便在长题面中定位。
+**题面草稿**（`suite/prompt.ts` 的 `draftPrompt`）：取提交标题（去掉类型前缀和 PR 编号），正文只保留第一个 Markdown 标题之前的文字和标题像背景/动机/问题的小节（如“背景”“Why”“Motivation”“Problem”）；代码块、勾选清单、`Refs #N` 之类的 Issue 链接、机器人页脚、trailer，以及提到改动文件或参考改动新增标识符的行都会去掉。`suite review` 报告泄露时附上触发警告的那一行（`> ...`），方便在长题面中定位。
+
+**泄露检查**（`checkPrompt`）：`mentions-file`（提到改动的文件）、`mentions-line`（提到行号）和 `mentions-identifier`（提到参考改动新增的标识符）算泄露，`suite save` 需要 `--force`；`too-short`、`unedited-draft` 只是提示。
+- 新增标识符（`suite/identifiers.ts`）：参考 commit 源码改动中，新增行出现、删除行没有出现的“像代码的”名字——驼峰（`invalidateQueries`）、下划线（`max_retries`）、字母加数字，长度至少 4，不含 commit id 这类十六进制串。拟题时存入草稿的 `origin.addedIdentifiers`；旧草稿没有这一项时跳过该检查。
+- 接口中的内容不算泄露：Agent 本来就会在 `## Interface` 中看到这些路径和声明，所以题面提到接口里的文件（例如测试要求的新文件路径）或接口声明中出现的标识符，都不报警。
+
+**题目 id**：由提交标题生成（`trim-usernames-before-lookup-a1b2c3d`）；标题没有 ASCII 单词（如中文提交）时，改用改动模块的路径（去掉 `src`、`packages`、`features` 等泛称），如 `mobile/src/features/work/home` 得到 `mobile-work-home-a649d66`；仍为空时只用 sha。手工录入未指定 `--module` 时，模块同样取改动最多的源文件所在目录。
 
 **测试数据**：测试读取的样例文件（fixtures、快照、mock、testdata）属于验收测试的一部分。`mine` 把匹配以下规则的改动文件归为 `test-support`：路径中含 `fixture/`、`fixtures/`、`__fixtures__/`、`__snapshots__/`、`__mocks__/`、`testdata/`、`test-data/`、`test_data/` 目录，或以 `.snap` 结尾（二进制文件也算）；`doki.config` 的 `testSupport` 可追加 glob（`*` 匹配单段路径，`**` 跨段）。文件名本身是测试的（如 `*.test.ts`）仍算测试。测试数据存入 `Task.supportFiles`，与测试文件一样：fail-to-pass 验证时随测试放进父 commit，运行时在 Agent 结束后才放入，Agent 看不到；它们不计入改动规模，也不传给测试命令的 `{files}`。
 

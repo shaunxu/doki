@@ -30,6 +30,10 @@ describe('draft helpers', () => {
   it('builds readable task ids', () => {
     expect(taskId('fix(auth): Trim usernames before lookup (#42)', 'a1b2c3d4e5')).toBe('trim-usernames-before-lookup-a1b2c3d');
     expect(taskId('!!!', 'a1b2c3d4e5')).toBe('a1b2c3d');
+    // Subjects without ASCII words are named after the module they change.
+    expect(taskId('feat(mobile): 工作台长按预览', 'a649d66ffff', 'mobile/src/features/work/home')).toBe('mobile-work-home-a649d66');
+    expect(taskId('修复登录', 'a1b2c3d4e5', 'src')).toBe('a1b2c3d');
+    expect(taskId('fix: trim names', 'a1b2c3d4e5', 'src/auth')).toBe('trim-names-a1b2c3d');
   });
 });
 
@@ -43,6 +47,22 @@ describe('reviewDraft', () => {
       ['trim-usernames-a1b2c3d', []],
       ['leaky', ['mentions-file']],
     ]);
+  });
+
+  it('flags identifiers from the reference change and allows interface files', () => {
+    const named = { ...task, prompt: 'Usernames with spaces fail. Call normalizeUsername before the lookup.' };
+    const withIds = { ...origin, addedIdentifiers: ['normalizeUsername'] };
+    expect(reviewDraft({ entries: [{ task: named, origin: withIds }] }).items[0]?.warnings.map((w) => w.code)).toEqual(['mentions-identifier']);
+    // Drafts written before identifiers were recorded are still reviewed.
+    expect(reviewDraft({ entries: [{ task: named, origin }] }).items[0]?.warnings).toEqual([]);
+
+    const newFile = {
+      ...task,
+      prompt: 'Usernames with spaces fail. Add the helpers in src/auth/normalize.ts.',
+      interface: [{ path: 'src/auth/normalize.ts', newFile: true, declarations: ['export function normalizeUsername(name: string): string'] }],
+    };
+    const changed = { ...withIds, changedFiles: ['src/auth/login.ts', 'src/auth/normalize.ts'] };
+    expect(reviewDraft({ entries: [{ task: newFile, origin: changed }] }).items[0]?.warnings).toEqual([]);
   });
 
   it('reports invalid tasks and duplicate ids with paths', () => {

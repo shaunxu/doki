@@ -96,6 +96,13 @@ describe('taskPrompt', () => {
   });
 });
 
+describe('draftPrompt with added identifiers', () => {
+  it('drops body lines that name code the reference change adds', () => {
+    const body = '列表数据在编辑后没有刷新。\n\n改回 invalidateQueries，让列表重新拉取。';
+    expect(draftPrompt('fix(mobile): 编辑后刷新列表', body, [], ['invalidateQueries'])).toBe('编辑后刷新列表.\n\n列表数据在编辑后没有刷新。');
+  });
+});
+
 describe('checkPrompt', () => {
   const files = ['src/auth/login.ts', 'src/auth/login.test.ts'];
 
@@ -121,9 +128,30 @@ describe('checkPrompt', () => {
     expect(checkPrompt(long, files)[0]?.excerpt).toBe('x'.repeat(117) + '...');
   });
 
+  it('warns when the prompt names code the reference change adds, unless the interface shows it', () => {
+    const prompt = 'The list is stale after editing.\n改回 invalidateQueries，让列表重新拉取。';
+    expect(checkPrompt(prompt, files, { addedIdentifiers: ['invalidateQueries', 'retryCount'] })).toEqual([
+      {
+        code: 'mentions-identifier',
+        message: 'names code the reference change adds: invalidateQueries',
+        excerpt: '改回 invalidateQueries，让列表重新拉取。',
+      },
+    ]);
+    const shown = [{ path: 'src/auth/session.ts', newFile: true, declarations: ['export function invalidateQueries(): void'] }];
+    expect(checkPrompt(prompt, files, { addedIdentifiers: ['invalidateQueries'], interface: shown })).toEqual([]);
+  });
+
+  it('lets the prompt name files the interface shows', () => {
+    const prompt = 'Sessions must expire. Put the session helpers in src/auth/session.ts.';
+    const changed = [...files, 'src/auth/session.ts'];
+    expect(checkPrompt(prompt, changed).map((w) => w.code)).toEqual(['mentions-file']);
+    const shown = [{ path: 'src/auth/session.ts', newFile: true, declarations: ['export function expire(): void'] }];
+    expect(checkPrompt(prompt, changed, { interface: shown })).toEqual([]);
+  });
+
   it('warns about short and unedited prompts', () => {
     expect(checkPrompt('Fix it.', files).map((w) => w.code)).toEqual(['too-short']);
     const draft = 'Trim usernames before lookup.';
-    expect(checkPrompt(draft, files, draft).map((w) => w.code)).toEqual(['unedited-draft']);
+    expect(checkPrompt(draft, files, { draft }).map((w) => w.code)).toEqual(['unedited-draft']);
   });
 });
