@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Aggregate, ReportData, Scorecard } from '@doki/schema';
 import type { RunSummary, TaskScore } from '@doki/schema';
-import { isSuspectTask, renderReport } from './html.ts';
+import { renderReport } from './html.ts';
 
 const agg = (passRate: number | null, avgCostUsd?: number, avgDurationMs = 90_000): Aggregate => ({
   tasks: 4,
@@ -164,24 +164,17 @@ describe('renderReport: per-task results', () => {
     expect(html).not.toMatch(/lost <span class="tag suspect"/);
   });
 
+  it('lists suspect tasks with pass rates without them', () => {
+    expect(html).toContain('<h3>Suspect tasks</h3>');
+    expect(html).toMatch(/at least 80% of their test cases pass on average\. .*: picky\.<\/p>/);
+    const row = (label: string) =>
+      [...(new RegExp(`<tr><th>${label}</th>((?:<td class="num">[^<]*</td>)+)</tr>`).exec(html)?.[1] ?? '').matchAll(/<td class="num">([^<]*)<\/td>/g)].map((m) => m[1]);
+    expect(row('All tasks')).toEqual(['50%', '40%']);
+    expect(row('Without suspect tasks')).toEqual(['75%', '50%']);
+    expect(renderReport({ ...perTask, suites: [{ ...perTask.suites[0]!, scorecards: [perTask.suites[0]!.scorecards[0]!] }] })).toContain('Suspect tasks');
+  });
+
   it('leaves runs unlinked without a runs location', () => {
     expect(renderReport(perTask)).not.toContain('href=');
-  });
-});
-
-describe('isSuspectTask', () => {
-  const failing = (rate?: number) => scoreOf('t', [runOf(1, 'failed')], rate);
-
-  it('needs every config to fail every scored run with a high average case pass rate', () => {
-    expect(isSuspectTask([failing(0.9), failing(0.7)])).toBe(true);
-    expect(isSuspectTask([failing(0.9), failing(0.6)])).toBe(false);
-    expect(isSuspectTask([failing(0.9), scoreOf('t', [runOf(1, 'passed')], 1)])).toBe(false);
-    expect(isSuspectTask([failing(0.9), undefined])).toBe(true);
-  });
-
-  it('needs counted test cases and scored runs', () => {
-    expect(isSuspectTask([failing()])).toBe(false);
-    expect(isSuspectTask([scoreOf('t', [runOf(1, 'void')])])).toBe(false);
-    expect(isSuspectTask([])).toBe(false);
   });
 });

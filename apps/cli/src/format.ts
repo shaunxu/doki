@@ -62,7 +62,15 @@ export function formatReport(report: RegressReport): string[] {
     row('Avg time', vs(duration(c.avgDurationMs), duration(b.avgDurationMs), change(c.avgDurationMs, b.avgDurationMs, 'ratio'))),
     row('Regressed', report.regressedTasks.join(', ') || '-'),
     row('Improved', report.improvedTasks.join(', ') || '-'),
+    row('Suspect', report.suspectTasks.join(', ') || '-'),
   ];
+  if (report.withoutSuspect) {
+    const { baseline: wb, candidate: wc } = report.withoutSuspect;
+    lines.push(
+      row('Without them', vs(percent(wc.passRate), percent(wb.passRate), change(wc.passRate, wb.passRate, 'points'))),
+      `  Suspect: both configs failed every run, yet most test cases pass. Check whether the tests depend on implementation details.`,
+    );
+  }
   if (report.byType.length > 1) {
     lines.push('', 'By task type (pass rate, avg cost):');
     for (const t of report.byType) {

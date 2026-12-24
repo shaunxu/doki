@@ -1,4 +1,4 @@
-import type { RegressRules, TaskType } from '@doki/schema';
+import { suspectTaskIds, type RegressRules, type TaskType } from '@doki/schema';
 import { aggregate, buildScorecard, taskScores, type Aggregate, type RunResult, type Scorecard } from './scorecard.ts';
 
 export const DEFAULT_REGRESS_RULES: Required<RegressRules> = { maxPassRateDrop: 0.05, maxCostRatio: 1.2, maxRegressedTasks: 2 };
@@ -22,6 +22,13 @@ export interface RegressReport {
   regressedTasks: string[];
   /** Mostly failing in the baseline, mostly passing now. */
   improvedTasks: string[];
+  /**
+   * Compared tasks both configs failed on every run though most test cases pass (`isSuspectTask`):
+   * their tests may check implementation details. Informational; the checks still count them.
+   */
+  suspectTasks: string[];
+  /** Totals over the compared tasks minus the suspect ones; present when there are suspect tasks. */
+  withoutSuspect?: { baseline: Aggregate; candidate: Aggregate };
   rules: Required<RegressRules>;
   checks: RegressCheck[];
   passed: boolean;
@@ -53,6 +60,8 @@ export function compareWithBaseline(
   const candRates = rateOf(cand);
   const regressedTasks = compared.filter((id) => baseRates.get(id)! >= MOSTLY && candRates.get(id)! < MOSTLY);
   const improvedTasks = compared.filter((id) => baseRates.get(id)! < MOSTLY && candRates.get(id)! >= MOSTLY);
+  const suspectTasks = suspectTaskIds([{ tasks: taskScores(base) }, { tasks: taskScores(cand) }]).sort();
+  const notSuspect = (r: RunResult) => !suspectTasks.includes(r.task.id);
 
   const overall = { baseline: aggregate(base), candidate: aggregate(cand) };
   const types = [...new Set(base.map((r) => r.task.type))].sort();
@@ -102,6 +111,10 @@ export function compareWithBaseline(
     })),
     regressedTasks,
     improvedTasks,
+    suspectTasks,
+    ...(suspectTasks.length > 0
+      ? { withoutSuspect: { baseline: aggregate(base.filter(notSuspect)), candidate: aggregate(cand.filter(notSuspect)) } }
+      : {}),
     rules: effective,
     checks,
     passed: checks.every((check) => check.ok),

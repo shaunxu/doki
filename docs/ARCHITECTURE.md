@@ -160,6 +160,8 @@ doki/
 
   不达标时退出码为 1，可用于脚本；`--json` 输出完整报告。
 
+- **可疑题目**：所有配置的所有计分 Run 都失败，但平均用例通过比例不低于 80%（`SUSPECT_CASE_PASS_RATE`）的题。这类题的测试往往检查调用次数、具体参数等实现细节，换一种正确实现也会失败。判定函数 `isSuspectTask` / `suspectTaskIds` 放在 schema 中，`doki regress`（core）和报表（report）共用同一规则。`doki regress` 在比较的题中找出可疑题目（`suspectTasks`），并给出去掉它们之后两边的统计（`withoutSuspect`），命令行输出 “Suspect” 和 “Without them” 两行及提示；只作参考，达标判定仍统计所有题。
+
 ### 报表
 
 `doki report` 把 `collectReport` 汇总的数据（每个题目集版本上每个配置的成绩单，配置只取最新版本的 Run）交给 `@doki/report` 的 `renderReport`，写出 `.doki/report.html`（`--out` 可改，`--open` 用默认浏览器打开，`--json` 输出数据）。
@@ -170,7 +172,7 @@ doki/
 - **失败原因**：每个配置失败的计分 Run 数，按失败原因拆分（一个 Run 可有多个原因）；另列“超时但测试通过”（`tests-passed-after-timeout`）、“完成后被停止”（`stopped-waiting`）和不计分的 Run 数。
 - **对比基线**：有基线且不止一个配置时，按与 `doki regress` 相同的规则，列出每个配置相对基线配置最新 Run 退化和改进的题。
 - **逐题结果**：行为题目，列为配置，格子显示通过次数、平均用例通过比例，以及每次 Run 的结果（失败原因、“tests pass”“stopped waiting”等标注）、耗时、费用和用例通过比例。每次 Run 链接到本地的 `diff.patch`、`agent-output.log` 和 `test.log`：CLI 按报告文件的位置计算 `.doki/runs` 的相对路径（`renderReport` 的 `runsHref`），没有这个参数时不加链接。数据来自成绩单中每道题的 `results`（`RunSummary`）。
-- **可疑题目**：所有配置的所有计分 Run 都失败，但平均用例通过比例不低于 80%（`isSuspectTask`）的题标为 suspect，提示检查测试是否依赖实现细节。
+- **可疑题目**：所有配置的所有计分 Run 都失败，但平均用例通过比例不低于 80%（`isSuspectTask`）的题在逐题结果中标为 suspect；另有“Suspect tasks”一节列出这些题，提示检查测试是否依赖实现细节，并给出每个配置全部题目和去掉可疑题目后的通过率（按逐题的计分次数计算）。
 - `@doki/report` 只依赖 schema（`ReportData`、`Scorecard` 等类型在 schema 中定义），不使用 Node API，以后的 Web 界面可以直接复用。
 
 ### 适配器

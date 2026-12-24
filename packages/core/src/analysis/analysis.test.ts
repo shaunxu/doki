@@ -162,6 +162,20 @@ describe('compareWithBaseline', () => {
     expect(report.passed).toBe(false);
   });
 
+  it('names suspect tasks and gives totals without them', () => {
+    const withRate = (r: RunResult, casePassRate: number) => ({ ...r, verdict: { ...r.verdict, metrics: { ...r.verdict.metrics, casePassRate } } });
+    const base = { meta: meta('base'), results: [result(a, 'passed'), withRate(result(b, 'failed'), 0.9), withRate(result(c, 'failed'), 0.3)] };
+    const cand = { meta: meta('new'), results: [result(a, 'passed'), withRate(result(b, 'failed'), 0.8), withRate(result(c, 'failed'), 0.95)] };
+    const report = compareWithBaseline(base, cand);
+    expect(report.suspectTasks).toEqual(['b']);
+    expect(report.withoutSuspect?.baseline.passRate).toBe(0.5);
+    expect(report.withoutSuspect?.candidate.passRate).toBe(0.5);
+    // The checks still count every compared task.
+    expect(report.overall.candidate.passRate).toBeCloseTo(1 / 3);
+    expect(compareWithBaseline(baseline, baseline)).toMatchObject({ suspectTasks: [] });
+    expect(compareWithBaseline(baseline, baseline)).not.toHaveProperty('withoutSuspect');
+  });
+
   it('allows a drop exactly at the threshold', () => {
     const base = { meta: meta('base'), results: Array.from({ length: 20 }, () => result(a, 'passed')) };
     const cand = { meta: meta('new'), results: [...Array.from({ length: 19 }, () => result(a, 'passed')), result(a, 'failed')] };

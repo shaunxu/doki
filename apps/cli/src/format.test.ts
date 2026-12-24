@@ -36,9 +36,19 @@ describe('test case pass rate', () => {
       byType: [],
       regressedTasks: [],
       improvedTasks: [],
+      suspectTasks: [],
       checks: [],
       passed: true,
     } as unknown as RegressReport;
     expect(formatReport(report)).toContain('Test cases    55%  (baseline 30%, +25 pts)');
+    expect(formatReport(report)).toContain('Suspect       -');
+    expect(formatReport(report).join('\n')).not.toContain('Without them');
+
+    const half = { ...agg(), passRate: 0.5 };
+    const suspect = { ...report, suspectTasks: ['picky'], withoutSuspect: { baseline: half, candidate: { ...agg(), passRate: 0.75 } } } as RegressReport;
+    const lines = formatReport(suspect);
+    expect(lines).toContain('Suspect       picky');
+    expect(lines).toContain('Without them  75%  (baseline 50%, +25 pts)');
+    expect(lines.join('\n')).toContain('Check whether the tests depend on implementation details.');
   });
 });
