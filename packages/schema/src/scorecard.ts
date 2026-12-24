@@ -75,3 +75,25 @@ export interface ReportData {
     scorecards: Scorecard[];
   }[];
 }
+
+/** A task every config fails on every run, though most test cases pass, may test details rather than behaviour. */
+export const SUSPECT_CASE_PASS_RATE = 0.8;
+
+/**
+ * A suspect task: every config that scored it failed every scored run, yet the average share of passing
+ * test cases is at least `SUSPECT_CASE_PASS_RATE`. Its tests may depend on implementation details
+ * (call counts, exact arguments), so a different correct solution fails too.
+ * `scores` holds the task's score under each config (undefined where it did not run).
+ */
+export function isSuspectTask(scores: readonly (Pick<TaskScore, 'scoredRuns' | 'passedRuns' | 'avgCasePassRate'> | undefined)[]): boolean {
+  const known = scores.filter((s) => s !== undefined && s.scoredRuns > 0);
+  if (known.length === 0 || known.some((s) => s!.passedRuns > 0)) return false;
+  const rates = known.flatMap((s) => (s!.avgCasePassRate !== undefined ? [s!.avgCasePassRate] : []));
+  return rates.length > 0 && rates.reduce((a, b) => a + b, 0) / rates.length >= SUSPECT_CASE_PASS_RATE;
+}
+
+/** Ids of the suspect tasks (see `isSuspectTask`) across the given configs' task scores, in first-seen order. */
+export function suspectTaskIds(configs: readonly { tasks: readonly TaskScore[] }[]): string[] {
+  const ids = [...new Set(configs.flatMap((c) => c.tasks.map((t) => t.taskId)))];
+  return ids.filter((id) => isSuspectTask(configs.map((c) => c.tasks.find((t) => t.taskId === id))));
+}

@@ -1,4 +1,14 @@
-import type { Aggregate, FailureReason, ReportData, RunSummary, Scorecard, TaskScore } from '@doki/schema';
+import {
+  isSuspectTask,
+  suspectTaskIds,
+  SUSPECT_CASE_PASS_RATE,
+  type Aggregate,
+  type FailureReason,
+  type ReportData,
+  type RunSummary,
+  type Scorecard,
+  type TaskScore,
+} from '@doki/schema';
 import { paretoFront, type ParetoPoint } from './pareto.ts';
 
 const escapeHtml = (text: string) =>
@@ -129,9 +139,6 @@ function scatter(cards: readonly Scorecard[]): string {
 const TESTS_PASSED_AFTER_TIMEOUT = 'tests-passed-after-timeout';
 const STOPPED_WAITING = 'stopped-waiting';
 
-/** A task every config fails on every run, though most test cases pass, may test details rather than behaviour. */
-export const SUSPECT_CASE_PASS_RATE = 0.8;
-
 const allRuns = (card: Scorecard) => card.tasks.flatMap((t) => t.results);
 const scoredRuns = (card: Scorecard) => allRuns(card).filter((r) => r.outcome !== 'void');
 
@@ -210,12 +217,28 @@ function againstBaseline(cards: readonly Scorecard[], baselineConfigId: string |
   ].join('');
 }
 
-/** Every config failed every scored run of the task, yet passed most test cases on average. */
-export function isSuspectTask(scores: readonly (TaskScore | undefined)[]): boolean {
-  const known = scores.filter((s): s is TaskScore => s !== undefined && s.scoredRuns > 0);
-  if (known.length === 0 || known.some((s) => s.passedRuns > 0)) return false;
-  const rates = known.flatMap((s) => (s.avgCasePassRate !== undefined ? [s.avgCasePassRate] : []));
-  return rates.length > 0 && rates.reduce((a, b) => a + b, 0) / rates.length >= SUSPECT_CASE_PASS_RATE;
+/** Pass rate over the tasks not in `exclude`, from per-task counts; null without scored runs. */
+function passRateWithout(card: Scorecard, exclude: ReadonlySet<string>): number | null {
+  const kept = card.tasks.filter((t) => !exclude.has(t.taskId));
+  const scored = kept.reduce((n, t) => n + t.scoredRuns, 0);
+  return scored === 0 ? null : kept.reduce((n, t) => n + t.passedRuns, 0) / scored;
+}
+
+function suspectSection(cards: readonly Scorecard[]): string {
+  const ids = suspectTaskIds(cards);
+  if (ids.length === 0) return '';
+  const exclude = new Set(ids);
+  const head = cards.map((c) => `<th>${escapeHtml(c.configId)}</th>`).join('');
+  const row = (label: string, rate: (card: Scorecard) => number | null) =>
+    `<tr><th>${label}</th>${cards.map((c) => `<td class="num">${percent(rate(c))}</td>`).join('')}</tr>`;
+  return [
+    '<h3>Suspect tasks</h3>',
+    `<p class="detail">Every config failed every run of these tasks, yet at least ${percent(SUSPECT_CASE_PASS_RATE)} of their test cases pass on average. Check whether the tests depend on implementation details (call counts, exact arguments) that a different correct solution would not match: ${ids.map(escapeHtml).join(', ')}.</p>`,
+    `<table><thead><tr><th>Pass rate</th>${head}</tr></thead><tbody>`,
+    row('All tasks', (c) => passRateWithout(c, new Set())),
+    row('Without suspect tasks', (c) => passRateWithout(c, exclude)),
+    '</tbody></table>',
+  ].join('');
 }
 
 function runLabel(run: RunSummary): string {
@@ -292,6 +315,7 @@ function section(entry: ReportData['suites'][number], options: ReportOptions): s
     '<h3>Cost and pass rate</h3>',
     scatter(cards),
     failureSection(cards),
+    suspectSection(cards),
     againstBaseline(cards, entry.baselineConfigId),
     tasksSection(cards, options.runsHref),
     '</section>',

@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { isSuspectTask, suspectTaskIds, type TaskScore } from './index.ts';
+
+const score = (taskId: string, passedRuns: number, scoredRuns: number, avgCasePassRate?: number): TaskScore => ({
+  taskId,
+  type: 'bugfix',
+  difficulty: 'easy',
+  runs: scoredRuns,
+  scoredRuns,
+  passedRuns,
+  passRate: scoredRuns ? passedRuns / scoredRuns : null,
+  ...(avgCasePassRate !== undefined ? { avgCasePassRate } : {}),
+  results: [],
+});
+
+describe('suspect tasks', () => {
+  it('needs every config to fail every scored run with a high average case pass rate', () => {
+    expect(isSuspectTask([score('t', 0, 2, 0.9), score('t', 0, 1, 0.7)])).toBe(true);
+    expect(isSuspectTask([score('t', 0, 2, 0.9), score('t', 0, 1, 0.6)])).toBe(false);
+    expect(isSuspectTask([score('t', 0, 2, 0.9), score('t', 1, 1, 1)])).toBe(false);
+    expect(isSuspectTask([score('t', 0, 2, 0.9), undefined])).toBe(true);
+  });
+
+  it('needs counted test cases and scored runs', () => {
+    expect(isSuspectTask([score('t', 0, 2)])).toBe(false);
+    expect(isSuspectTask([score('t', 0, 0, 1)])).toBe(false);
+    expect(isSuspectTask([])).toBe(false);
+  });
+
+  it('lists suspect task ids across configs in first-seen order', () => {
+    const a = { tasks: [score('ok', 1, 2, 1), score('picky', 0, 2, 0.95), score('hard', 0, 2, 0.2)] };
+    const b = { tasks: [score('late', 0, 1, 0.9), score('picky', 0, 2, 0.85), score('ok', 0, 2, 0.9)] };
+    expect(suspectTaskIds([a, b])).toEqual(['picky', 'late']);
+    expect(suspectTaskIds([])).toEqual([]);
+  });
+});
