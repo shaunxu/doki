@@ -35,6 +35,26 @@ describe('draft helpers', () => {
     expect(taskId('修复登录', 'a1b2c3d4e5', 'src')).toBe('a1b2c3d');
     expect(taskId('fix: trim names', 'a1b2c3d4e5', 'src/auth')).toBe('trim-names-a1b2c3d');
   });
+
+  it('leaves ticket numbers out of task ids', () => {
+    const mod = 'packages/views/src/work/workflows/runs';
+    // Ticket + English: the ticket goes, the words stay.
+    expect(taskId('fix(views): #RP-564 close stale run log dialog (#1926)', '6711608aaa', mod)).toBe('close-stale-run-log-dialog-6711608');
+    expect(taskId('feat: #RP-313 workflow-template-preview-dialog (#1777)', 'a85d1c8aaa')).toBe('workflow-template-preview-dialog-a85d1c8');
+    expect(taskId('[ABC-12] Fix login redirect', 'a1b2c3d4e5')).toBe('fix-login-redirect-a1b2c3d');
+    expect(taskId('REP-7: add retries', 'a1b2c3d4e5')).toBe('add-retries-a1b2c3d');
+    // Ticket + Chinese: stray English words do not name the task, the module does.
+    expect(taskId('fix(views): #RP-478 运行历史悬停改默认箭头 (#1813)', '2a250f7aaa', mod)).toBe('views-work-workflows-runs-2a250f7');
+    expect(taskId('fix(views): #RP-482 IM 连接选择器搜索框补「搜索 IM 连接」占位 (#1822)', 'a900d48aaa', 'packages/views/src/space/im'))
+      .toBe('views-space-im-a900d48');
+    expect(taskId('feat: #RP-476 移动端任务列表与看板展示正在运行的 Agent (#1812)', 'd7f4af1aaa', 'packages/views/src/work/mobile'))
+      .toBe('views-work-mobile-d7f4af1');
+    // Only Chinese, and only a ticket.
+    expect(taskId('统一对话模块中文术语', '20c4df9aaa', 'packages/core/src/locales/zh-CN')).toBe('core-locales-zh-cn-20c4df9');
+    expect(taskId('#RP-9 (#12)', 'a1b2c3d4e5', 'src')).toBe('a1b2c3d');
+    // Words with digits and hyphens that are not ticket references stay.
+    expect(taskId('fix: support utf-8 in csv export', 'a1b2c3d4e5')).toBe('support-utf-8-in-csv-export-a1b2c3d');
+  });
 });
 
 describe('reviewDraft', () => {

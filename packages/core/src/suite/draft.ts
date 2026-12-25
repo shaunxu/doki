@@ -68,13 +68,28 @@ const slugify = (text: string) =>
 /** Path segments that say nothing about what a module does. */
 const GENERIC_SEGMENTS = new Set(['src', 'lib', 'app', 'apps', 'packages', 'pkg', 'internal', 'components', 'features', 'modules', 'source']);
 
+/** Ticket and pull request references: `#RP-478`, `REP-12`, `[ABC-3]`, `(#1813)`, `#42`. */
+const TICKET_REF = /\[?#?\b[A-Z][A-Z0-9]*-\d+\b\]?|\(#\d+\)|#\d+\b/g;
+
 /**
- * A readable, unique task id such as `trim-usernames-before-lookup-a1b2c3d`. When the subject has no
- * ASCII words (e.g. a Chinese commit message), the module the change touches names it instead:
- * `mobile-work-home-a1b2c3d` for `mobile/src/work/home`.
+ * The words of a subject that can name a task: without its conventional-commit prefix and ticket references,
+ * and only when it is mostly written in ASCII. A Chinese subject with a few English words (`IM`, `Agent`)
+ * would give an id made of those stray words.
+ */
+function subjectWords(subject: string): string {
+  const text = subject.replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, '').replace(TICKET_REF, ' ');
+  const letters = text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+  const ascii = text.match(/[A-Za-z0-9]/g)?.length ?? 0;
+  return letters > 0 && ascii * 2 >= letters ? text : '';
+}
+
+/**
+ * A readable, unique task id such as `trim-usernames-before-lookup-a1b2c3d`. Ticket numbers are left out. When the
+ * subject is not mostly ASCII words (e.g. a Chinese commit message), the module the change touches names it
+ * instead: `mobile-work-home-a1b2c3d` for `mobile/src/work/home`.
  */
 export function taskId(subject: string, commit: string, module?: string): string {
-  const fromSubject = slugify(subject.replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, '').replace(/\(#\d+\)/g, ''));
+  const fromSubject = slugify(subjectWords(subject));
   const fromModule = module ? slugify(module.split('/').filter((s) => !GENERIC_SEGMENTS.has(s.toLowerCase())).join('-')) : '';
   const slug = fromSubject || fromModule;
   return slug ? `${slug}-${commit.slice(0, 7)}` : commit.slice(0, 7);
