@@ -106,7 +106,8 @@ export interface AgentAdapter {
   parseOutput?(output: string): AgentOutputSummary | undefined;
   /**
    * True for an output line showing that the agent has given its final answer and the host is only waiting on
-   * work the agent left behind (e.g. OpenCode waiting for background shell jobs). Doki then stops the host after a
+   * work the agent left behind (e.g. OpenCode waiting for background shell jobs, but not for a subagent the agent
+   * still waits on). Doki then stops the host after a
    * short grace period and judges the run as finished, instead of letting it run into the time limit.
    */
   isDoneLine?(line: string): boolean;
