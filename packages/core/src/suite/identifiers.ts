@@ -31,14 +31,67 @@ export function addedIdentifiers(diff: string): string[] {
   return [...added].filter((t) => !removed.has(t)).sort().slice(0, MAX_IDENTIFIERS);
 }
 
-/** Identifiers that the source changes of `commit` add, read from git; none when it cannot be read. */
-export async function tryAddedIdentifiers(repo: string, source: { commit: string; parent: string; sourceFiles: readonly string[] }): Promise<string[]> {
-  if (source.sourceFiles.length === 0) return [];
-  try {
-    return addedIdentifiers(await git(repo, ['diff', '-U0', '--no-color', '--no-ext-diff', source.parent, source.commit, '--', ...source.sourceFiles]));
-  } catch {
-    return [];
+/** Every code-like identifier on lines a unified diff adds, sorted: names the reference solution writes, new or not. */
+export function usedIdentifiers(diff: string): string[] {
+  const used = new Set<string>();
+  for (const line of diff.split('\n')) {
+    if (!line.startsWith('+') || line.startsWith('+++')) continue;
+    for (const [token] of line.slice(1).matchAll(TOKEN)) if (isCodeLike(token)) used.add(token);
   }
+  return [...used].sort().slice(0, MAX_IDENTIFIERS);
+}
+
+/** Which of `names` appear as whole words anywhere in the tree of `commit`. */
+export async function existingIdentifiers(repo: string, commit: string, names: readonly string[]): Promise<Set<string>> {
+  if (names.length === 0) return new Set();
+  let output: string;
+  try {
+    output = await git(repo, ['grep', '-o', '-h', '-w', '-F', '-I', ...names.flatMap((name) => ['-e', name]), commit]);
+  } catch (error) {
+    // git grep exits with 1 when nothing matches.
+    if ((error as { code?: unknown }).code === 1) return new Set();
+    throw error;
+  }
+  const wanted = new Set(names);
+  const found = new Set<string>();
+  for (const line of output.split('\n')) {
+    const token = line.slice(line.lastIndexOf(':') + 1);
+    if (wanted.has(token)) found.add(token);
+  }
+  return found;
+}
+
+/** The identifiers of a reference change. */
+export interface ChangeIdentifiers {
+  /** Names the change brings into the code base: on added lines, on no removed line, and nowhere in the parent tree. */
+  added: string[];
+  /** Every name on the change's added lines, including names that already existed (e.g. `invalidateQueries`). */
+  used: string[];
+}
+
+/**
+ * Identifiers of the source changes of `commit`, read from git; none when the diff cannot be read. When the parent
+ * tree cannot be searched, `added` keeps every name the diff adds.
+ */
+export async function tryChangeIdentifiers(
+  repo: string,
+  source: { commit: string; parent: string; sourceFiles: readonly string[] },
+): Promise<ChangeIdentifiers> {
+  if (source.sourceFiles.length === 0) return { added: [], used: [] };
+  let diff: string;
+  try {
+    diff = await git(repo, ['diff', '-U0', '--no-color', '--no-ext-diff', source.parent, source.commit, '--', ...source.sourceFiles]);
+  } catch {
+    return { added: [], used: [] };
+  }
+  const candidates = addedIdentifiers(diff);
+  let existing = new Set<string>();
+  try {
+    existing = await existingIdentifiers(repo, source.parent, candidates);
+  } catch {
+    // Keep every candidate: a few extra warnings beat a missed leak.
+  }
+  return { added: candidates.filter((name) => !existing.has(name)), used: usedIdentifiers(diff) };
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

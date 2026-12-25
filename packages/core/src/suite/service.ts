@@ -4,7 +4,7 @@ import { existingPaths } from '../git/worktree.ts';
 import { inspectCommit, type Candidate } from '../mine/mine.ts';
 import type { VerifyResult } from '../verify/verify.ts';
 import { draftSuite, manualEntry, moduleOf, nextSuiteVersion, reviewDraft, type Draft, type DraftEntry, type DraftReview } from './draft.ts';
-import { tryAddedIdentifiers } from './identifiers.ts';
+import { tryChangeIdentifiers } from './identifiers.ts';
 import { tryExtractInterface } from './interface.ts';
 import { LEAK_WARNINGS } from './prompt.ts';
 import { loadCandidates, loadDraft, saveCandidates, saveDraft } from './store.ts';
@@ -48,7 +48,7 @@ export async function createDraft(
         testFiles: c.verification.testFiles,
       }),
     identifiersOf: (c) =>
-      tryAddedIdentifiers(repo, { commit: c.commit, parent: c.parent!, sourceFiles: c.files.filter((f) => f.kind === 'source').map((f) => f.path) }),
+      tryChangeIdentifiers(repo, { commit: c.commit, parent: c.parent!, sourceFiles: c.files.filter((f) => f.kind === 'source').map((f) => f.path) }),
   });
   await saveDraft(repo, draft);
   return { draft, review: reviewDraft(draft), available: store.candidates.length };
@@ -87,7 +87,7 @@ export async function addManualTask(repo: string, input: ManualTaskInput): Promi
     difficulty: input.difficulty ?? info.difficulty,
     ...(module ? { module } : {}),
     ...(input.id ? { id: input.id } : {}),
-    addedIdentifiers: await tryAddedIdentifiers(repo, { commit: info.commit, parent: info.parent, sourceFiles }),
+    addedIdentifiers: (await tryChangeIdentifiers(repo, { commit: info.commit, parent: info.parent, sourceFiles })).added,
     interface: await tryExtractInterface(repo, {
       commit: info.commit,
       parent: info.parent,

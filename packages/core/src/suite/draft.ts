@@ -10,6 +10,7 @@ import {
 import type { Candidate, ChangedFile } from '../mine/mine.ts';
 import { canonicalJson } from '../util/hash.ts';
 import type { VerifyResult } from '../verify/verify.ts';
+import type { ChangeIdentifiers } from './identifiers.ts';
 import { checkPrompt, draftPrompt, type PromptWarning } from './prompt.ts';
 import { stratify, type StratifyOptions } from './stratify.ts';
 
@@ -32,7 +33,10 @@ export interface DraftOrigin {
   draftPrompt: string;
   /** Files the reference commit changed. */
   changedFiles: string[];
-  /** Code-like identifiers the reference change adds; a prompt naming one may give the answer away. */
+  /**
+   * Code-like identifiers the reference change brings into the code base (not in the parent tree); a prompt naming
+   * one may give the answer away.
+   */
   addedIdentifiers?: string[];
   manual?: boolean;
 }
@@ -95,8 +99,18 @@ export function taskId(subject: string, commit: string, module?: string): string
   return slug ? `${slug}-${commit.slice(0, 7)}` : commit.slice(0, 7);
 }
 
-export function entryFromCandidate(candidate: VerifiedCandidate, iface: TaskInterface[] = [], identifiers: string[] = []): DraftEntry {
-  const prompt = draftPrompt(candidate.subject, candidate.body, candidate.files.map((f) => f.path), identifiers);
+/**
+ * The drafted prompt drops every line of the commit message that names code the reference change writes
+ * (`identifiers.used`), new or not: "switch back to invalidateQueries" gives the answer away even though
+ * `invalidateQueries` already existed. Review only flags names new to the code base (`identifiers.added`), since
+ * a prompt the user wrote may well point to existing code to reuse.
+ */
+export function entryFromCandidate(
+  candidate: VerifiedCandidate,
+  iface: TaskInterface[] = [],
+  identifiers: ChangeIdentifiers = { added: [], used: [] },
+): DraftEntry {
+  const prompt = draftPrompt(candidate.subject, candidate.body, candidate.files.map((f) => f.path), identifiers.used);
   const module = moduleOf(candidate.files);
   return {
     task: {
@@ -117,7 +131,7 @@ export function entryFromCandidate(candidate: VerifiedCandidate, iface: TaskInte
       date: candidate.date,
       draftPrompt: prompt,
       changedFiles: candidate.files.map((f) => f.path),
-      ...(identifiers.length > 0 ? { addedIdentifiers: identifiers } : {}),
+      ...(identifiers.added.length > 0 ? { addedIdentifiers: identifiers.added } : {}),
     },
   };
 }
@@ -175,8 +189,8 @@ export async function draftSuite(
   options: StratifyOptions & {
     createdAt: string;
     interfaceOf?: (candidate: VerifiedCandidate) => Promise<TaskInterface[]>;
-    /** Identifiers each pick's reference change adds (read from git by the caller). */
-    identifiersOf?: (candidate: VerifiedCandidate) => Promise<string[]>;
+    /** Identifiers of each pick's reference change (read from git by the caller). */
+    identifiersOf?: (candidate: VerifiedCandidate) => Promise<ChangeIdentifiers>;
   },
 ): Promise<Draft> {
   const pool = candidates
@@ -185,7 +199,7 @@ export async function draftSuite(
   const picked = stratify(pool, options);
   const entries = await Promise.all(
     picked.map(async (p) =>
-      entryFromCandidate(p.candidate, (await options.interfaceOf?.(p.candidate)) ?? [], (await options.identifiersOf?.(p.candidate)) ?? []),
+      entryFromCandidate(p.candidate, (await options.interfaceOf?.(p.candidate)) ?? [], await options.identifiersOf?.(p.candidate)),
     ),
   );
   return { version: 1, createdAt: options.createdAt, entries };
