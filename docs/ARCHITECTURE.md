@@ -296,7 +296,7 @@ export default {
 - 新增标识符（`suite/identifiers.ts`）：参考 commit 源码改动中，新增行出现、删除行没有出现的“像代码的”名字——驼峰（`invalidateQueries`）、下划线（`max_retries`）、字母加数字，长度至少 4，不含 commit id 这类十六进制串。拟题时存入草稿的 `origin.addedIdentifiers`；旧草稿没有这一项时跳过该检查。
 - 接口中的内容不算泄露：Agent 本来就会在 `## Interface` 中看到这些路径和声明，所以题面提到接口里的文件（例如测试要求的新文件路径）或接口声明中出现的标识符，都不报警。
 
-**题目 id**：由提交标题生成（`trim-usernames-before-lookup-a1b2c3d`）；标题没有 ASCII 单词（如中文提交）时，改用改动模块的路径（去掉 `src`、`packages`、`features` 等泛称），如 `mobile/src/features/work/home` 得到 `mobile-work-home-a649d66`；仍为空时只用 sha。手工录入未指定 `--module` 时，模块同样取改动最多的源文件所在目录。
+**题目 id**：由提交标题生成（`trim-usernames-before-lookup-a1b2c3d`），去掉工单号和 PR 编号（`#RP-478`、`REP-12`、`[ABC-3]`、`(#1813)`）；标题去掉这些后不是以 ASCII 字符为主（如中文提交，夹杂的 `IM`、`Agent` 等零散英文词不足以说明题目）时，改用改动模块的路径（去掉 `src`、`packages`、`features` 等泛称），如 `mobile/src/features/work/home` 得到 `mobile-work-home-a649d66`；仍为空时只用 sha。手工录入未指定 `--module` 时，模块同样取改动最多的源文件所在目录。
 
 **测试数据**：测试读取的样例文件（fixtures、快照、mock、testdata）属于验收测试的一部分。`mine` 把匹配以下规则的改动文件归为 `test-support`：路径中含 `fixture/`、`fixtures/`、`__fixtures__/`、`__snapshots__/`、`__mocks__/`、`testdata/`、`test-data/`、`test_data/` 目录，或以 `.snap` 结尾（二进制文件也算）；`doki.config` 的 `testSupport` 可追加 glob（`*` 匹配单段路径，`**` 跨段）。文件名本身是测试的（如 `*.test.ts`）仍算测试。测试数据存入 `Task.supportFiles`，与测试文件一样：fail-to-pass 验证时随测试放进父 commit，运行时在 Agent 结束后才放入，Agent 看不到；它们不计入改动规模，也不传给测试命令的 `{files}`。
 
