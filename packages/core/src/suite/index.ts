@@ -4,7 +4,16 @@ export { LEAK_WARNINGS, PROMPT_WARNINGS, checkPrompt, draftPrompt, taskPrompt } 
 export { MAX_DECLARATIONS, addedLines, declarationsIn, extractInterface, selectInterface, tryExtractInterface } from './interface.ts';
 export type { Declaration, InterfaceSource, SourceChange } from './interface.ts';
 export type { PromptContext, PromptWarning, PromptWarningCode } from './prompt.ts';
-export { MAX_IDENTIFIERS, addedIdentifiers, isCodeLike, mentionedIdentifiers, tryAddedIdentifiers } from './identifiers.ts';
+export {
+  MAX_IDENTIFIERS,
+  addedIdentifiers,
+  existingIdentifiers,
+  isCodeLike,
+  mentionedIdentifiers,
+  tryChangeIdentifiers,
+  usedIdentifiers,
+  type ChangeIdentifiers,
+} from './identifiers.ts';
 export { draftSuite, entryFromCandidate, manualEntry, moduleOf, nextSuiteVersion, reviewDraft, taskId } from './draft.ts';
 export type {
   CandidateStore,

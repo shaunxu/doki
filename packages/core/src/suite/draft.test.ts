@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Suite, Task } from '@doki/schema';
-import { moduleOf, nextSuiteVersion, reviewDraft, taskId } from './draft.ts';
+import { entryFromCandidate, moduleOf, nextSuiteVersion, reviewDraft, taskId, type VerifiedCandidate } from './draft.ts';
 
 const task: Task = {
   id: 'trim-usernames-a1b2c3d',
@@ -54,6 +54,32 @@ describe('draft helpers', () => {
     expect(taskId('#RP-9 (#12)', 'a1b2c3d4e5', 'src')).toBe('a1b2c3d');
     // Words with digits and hyphens that are not ticket references stay.
     expect(taskId('fix: support utf-8 in csv export', 'a1b2c3d4e5')).toBe('support-utf-8-in-csv-export-a1b2c3d');
+  });
+});
+
+describe('entryFromCandidate', () => {
+  const candidate = {
+    commit: 'b2c3d4e5f6',
+    parent: 'a1b2c3d4e5',
+    subject: 'fix(list): keep list data on refresh',
+    body: 'Lists flash a skeleton on every realtime event.\nSwitch back to invalidateQueries with refetchType active.\nAdd keepPreviousRows for the board.',
+    date: '2026-12-19T00:00:00Z',
+    type: 'bugfix',
+    difficulty: 'medium',
+    files: [{ path: 'src/list/refresh.ts', kind: 'source', added: 10, removed: 2 }],
+    verification: { commit: 'b2c3d4e5f6', parent: 'a1b2c3d4e5', testFiles: ['src/list/refresh.test.ts'], testCommand: 'npm test', accepted: true },
+  } as unknown as VerifiedCandidate;
+
+  it('drops lines naming any code the change writes, but records only new names', () => {
+    const entry = entryFromCandidate(candidate, [], { added: ['keepPreviousRows'], used: ['invalidateQueries', 'keepPreviousRows'] });
+    expect(entry.task.prompt).toBe('Keep list data on refresh.\n\nLists flash a skeleton on every realtime event.');
+    expect(entry.origin?.addedIdentifiers).toEqual(['keepPreviousRows']);
+  });
+
+  it('keeps the body when no identifiers are known', () => {
+    const entry = entryFromCandidate(candidate);
+    expect(entry.task.prompt).toContain('invalidateQueries');
+    expect(entry.origin?.addedIdentifiers).toBeUndefined();
   });
 });
 
