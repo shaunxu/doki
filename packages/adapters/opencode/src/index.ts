@@ -36,6 +36,7 @@ interface StepTokens {
 
 interface RunEvent {
   type?: string;
+  jobs?: unknown;
   part?: { type?: string; cost?: number; tokens?: StepTokens };
   error?: { type?: string; message?: string };
 }
@@ -96,16 +97,24 @@ export function parseOpenCodeOutput(output: string): AgentOutputSummary | undefi
   return summary;
 }
 
+/** True when every job a `background_wait` event lists is a shell job; also for older events without a job list. */
+function onlyShellJobs(jobs: unknown): boolean {
+  if (!Array.isArray(jobs)) return true;
+  return jobs.every((job) => typeof job === 'object' && job !== null && (job as { kind?: unknown }).kind === 'shell');
+}
+
 /**
- * OpenCode prints `background_wait` after the agent's final answer when shell jobs it started in the background
- * are still running, and then waits for them before exiting. Nothing reads their output any more, so the run is
- * done at that point.
+ * OpenCode prints `background_wait` when the agent's turn ends while background jobs still run, and waits for them
+ * before exiting. Shell jobs left behind after the final answer are leftovers: nothing reads their output any
+ * more, so the run is done at that point. A subagent (or any other kind of job) is still working for the agent,
+ * which goes on once it reports back: that wait is not the end of the run.
  */
 export function isOpenCodeDoneLine(line: string): boolean {
   const text = line.trim();
   if (!text.startsWith('{') || !text.includes('background_wait')) return false;
   try {
-    return (JSON.parse(text) as RunEvent).type === 'background_wait';
+    const event = JSON.parse(text) as RunEvent;
+    return event.type === 'background_wait' && onlyShellJobs(event.jobs);
   } catch {
     return false;
   }

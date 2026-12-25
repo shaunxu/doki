@@ -89,6 +89,22 @@ describe('isOpenCodeDoneLine', () => {
     expect(isOpenCodeDoneLine(`  ${wait}\r`)).toBe(true);
   });
 
+  it('keeps waiting while the agent waits on a subagent', () => {
+    // Recorded from opencode v2.6.3 when the agent ended its turn waiting on a subagent, ids scrubbed.
+    const subagent =
+      '{"type":"background_wait","timestamp":1798133991819,"sessionID":"ses_x","jobs":[{"id":"ses_y","kind":"subagent","title":"Find template dialog and graph"}]}';
+    expect(isOpenCodeDoneLine(subagent)).toBe(false);
+    const mixed =
+      '{"type":"background_wait","sessionID":"ses_x","jobs":[{"id":"sh_x","kind":"shell","title":"pnpm test"},{"id":"ses_y","kind":"subagent","title":"Explore"}]}';
+    expect(isOpenCodeDoneLine(mixed)).toBe(false);
+    expect(isOpenCodeDoneLine('{"type":"background_wait","jobs":[{"id":"x"}]}')).toBe(false);
+    expect(isOpenCodeDoneLine('{"type":"background_wait","jobs":[null]}')).toBe(false);
+  });
+
+  it('treats a wait without a job list as the end, like older versions', () => {
+    expect(isOpenCodeDoneLine('{"type":"background_wait","sessionID":"ses_x"}')).toBe(true);
+  });
+
   it('ignores other events and text that merely mentions it', () => {
     for (const line of fixture('success.jsonl').split('\n')) expect(isOpenCodeDoneLine(line)).toBe(false);
     expect(isOpenCodeDoneLine('{"type":"text","part":{"text":"background_wait"}}')).toBe(false);
