@@ -178,3 +178,51 @@ describe('renderReport: per-task results', () => {
     expect(renderReport(perTask)).not.toContain('href=');
   });
 });
+
+describe('renderReport: comparison of rounds', () => {
+  const count = (passedRuns: number, scoredRuns: number) => ({ passedRuns, scoredRuns });
+  const html = renderReport({
+    ...data,
+    selection: { round: 'r2' },
+    against: { until: '2026-12-25T00:00:00.000Z' },
+    suites: [
+      {
+        ...data.suites[0]!,
+        rounds: ['r2'],
+        comparison: [
+          {
+            configId: '<cc>',
+            configChanged: true,
+            comparedTasks: 4,
+            before: agg(0.5, 0.2, 60_000),
+            after: agg(0.75, 0.25, 60_000),
+            changedTasks: [{ taskId: 'login', before: count(0, 2), after: count(2, 2) }],
+            unevenTasks: [{ taskId: 'logout', before: count(2, 2), after: count(0, 0) }],
+          },
+          { configId: 'new', configChanged: false, comparedTasks: 0, before: agg(null), after: agg(null), changedTasks: [], unevenTasks: [] },
+        ],
+      },
+    ],
+  });
+
+  it('says which runs are counted and what they are compared with', () => {
+    expect(html).toContain('Counts only round &quot;r2&quot;');
+    expect(html).toContain('Rounds: r2.');
+    expect(html).toContain('Before: runs started until 2026-12-25T00:00:00.000Z. After: round &quot;r2&quot;.');
+  });
+
+  it('shows the change per config, the tasks behind it and what makes it unfair', () => {
+    expect(html).toContain('50% (6/12) → 75% (9/12)<div class="detail">+25 pts</div>');
+    expect(html).toContain('$0.20 → $0.25<div class="detail">+25%</div>');
+    expect(html).toContain('1m00s → 1m00s<div class="detail">no change</div>');
+    expect(html).toContain('pass rate changed on login (0/2 → 2/2)');
+    expect(html).toContain('on 1 task(s): logout (2 → 0 runs)');
+    expect(html).toContain('the config was edited in between');
+    expect(html).toContain('no task was scored on both sides');
+    expect(html).not.toContain('<cc>');
+  });
+
+  it('is left out without a comparison', () => {
+    expect(renderReport(data)).not.toContain('Compared with other runs');
+  });
+});

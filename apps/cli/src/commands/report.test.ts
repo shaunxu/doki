@@ -61,4 +61,30 @@ describe('doki report', () => {
     expect((await doki(['report', '--out', 'out/r.html'])).out).toBe('Wrote out/r.html (1 suite version(s), 2 config(s))');
     expect(readFileSync(join(repo.path, 'out', 'r.html'), 'utf8')).toMatch(/href="\.\.\/\.doki\/runs\/[^/"]+\/diff\.patch"/);
   });
+
+  it('reports one round and compares it with another', async () => {
+    repo = await createTempRepo([
+      { message: 'chore: initial import', files: { 'src/add.cjs': addV1 } },
+      { message: 'fix: add numbers correctly', files: { 'src/add.cjs': addV2, 'test/add.test.cjs': addTest } },
+    ]);
+    await doki(['mine', '--min-lines', '1', '--verify', '--test-command', 'node {files}', '--repeat', '1']);
+    await doki(['suite', 'draft']);
+    await doki(['suite', 'save', 'math']);
+    writeFileSync(join(repo.path, 'doki.config.json'), JSON.stringify({ repeat: 1, agents: [{ id: 'a', adapter: 'fake' }] }));
+    expect((await doki(['run', '--suite', 'math', '--config', 'a', '--round', 'r1'])).out).toContain('Running math@v1 with a: 1 runs (round r1)');
+    await doki(['run', '--suite', 'math', '--config', 'a', '--round', 'r2', '--repeat', '2']);
+
+    const result = await doki(['report', '--round', 'r2', '--against', 'r1']);
+    expect(result.out).toBe('Wrote .doki/report.html (1 suite version(s), 1 config(s))\nCounted: round "r2"\nCompared with: round "r1"');
+    const html = readFileSync(join(repo.path, '.doki', 'report.html'), 'utf8');
+    expect(html).toContain('Counts only round &quot;r2&quot;');
+    expect(html).toContain('100% (1/1) → 100% (2/2)');
+
+    const json = JSON.parse((await doki(['report', '--round', 'r2', '--against', 'r1', '--json'])).out);
+    expect(json).toMatchObject({ selection: { round: 'r2' }, against: { round: 'r1' } });
+    expect(json.suites[0].comparison[0]).toMatchObject({ configId: 'a', comparedTasks: 1, before: { scoredRuns: 1 }, after: { scoredRuns: 2 } });
+
+    await expect(doki(['report', '--round', 'r3'])).rejects.toThrow('rounds with runs: r1, r2');
+    await expect(doki(['report', '--against', 'r1'])).rejects.toThrow(/--against needs/);
+  });
 });

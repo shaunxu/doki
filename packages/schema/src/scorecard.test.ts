@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSuspectTask, suspectTaskIds, type TaskScore } from './index.ts';
+import { describeSelection, isSuspectTask, suspectTaskIds, type TaskScore } from './index.ts';
 
 const score = (taskId: string, passedRuns: number, scoredRuns: number, avgCasePassRate?: number): TaskScore => ({
   taskId,
@@ -32,5 +32,14 @@ describe('suspect tasks', () => {
     const b = { tasks: [score('late', 0, 1, 0.9), score('picky', 0, 2, 0.85), score('ok', 0, 2, 0.9)] };
     expect(suspectTaskIds([a, b])).toEqual(['picky', 'late']);
     expect(suspectTaskIds([])).toEqual([]);
+  });
+});
+
+describe('describeSelection', () => {
+  it('names the round, the time range or both', () => {
+    expect(describeSelection({})).toBe('all runs');
+    expect(describeSelection({ round: 'r2' })).toBe('round "r2"');
+    expect(describeSelection({ since: 'A', until: 'B' })).toBe('runs started from A until B');
+    expect(describeSelection({ round: 'r2', until: 'B' })).toBe('round "r2" (runs started until B)');
   });
 });

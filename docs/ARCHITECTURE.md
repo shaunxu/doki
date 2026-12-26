@@ -166,6 +166,15 @@ doki/
 
 `doki report` 把 `collectReport` 汇总的数据（每个题目集版本上每个配置的成绩单，配置只取最新版本的 Run）交给 `@doki/report` 的 `renderReport`，写出 `.doki/report.html`（`--out` 可改，`--open` 用默认浏览器打开，`--json` 输出数据）。
 
+**轮次**：默认统计全部 Run，同一配置多次评测的结果会合并。要分开看时：
+- `doki run --round <name>` 把 Run 记入一个轮次（`Run.round`，可选）。一轮可以由多次 `doki run` 组成：不同配置分别跑，或中断后用 `--task` 补跑，用同一个名字即可。不指定时不记录轮次，因为程序无法判断两次运行是不是同一轮。名字只含字母（含中文）、数字和 `.`、`_`、`-`，不能含 `..`（留给时间范围）；不合法的名字在运行 Agent 之前就报错。
+- `doki report --round <name>` 只统计该轮；`--since`（含）、`--until`（不含）按 Run 的开始时间筛选，用于没有轮次的旧 Run。时间不带时区时按本地时间，只写日期时指当天 0 点。没有匹配的 Run 时报错，并列出已有的轮次。
+- `--against <轮次或 since..until>` 把选中的 Run 和另一组比较（`compareRuns`）：按配置给出通过率、全稳定题数、平均费用和耗时的变化，以及通过率有变化的题。只统计两边都有计分 Run 的题；计分 Run 数不同的题（例如某一轮没跑完）、两轮之间配置改过时，另外给出提示。两组 Run 不能重叠。
+- 筛选先于“只取配置最新版本”：选中旧的一轮时，用的是该轮中的配置版本。
+- `doki baseline set` 和 `doki regress` 不区分轮次。
+
+报表内容：
+
 - **单文件、离线**：内联 CSS 和 SVG，不含脚本，不访问网络；支持浅色和深色模式。
 - **对比矩阵**：行为“全部”和各任务类型，列为配置，格子显示通过率、计分 Run 数、平均费用和耗时，读到用例数时还显示平均用例通过比例；基线配置带标记。
 - **散点图**：横轴平均每次 Run 的费用，纵轴通过率，用 `paretoFront` 标出帕累托前沿（没有其他配置同时更便宜且更好）。没有费用数据的配置不画点，在图下注明。
@@ -284,9 +293,9 @@ export default {
 | `doki suite list` | 列出题目集的最新版本 |
 | `doki baseline set --suite <name[@vN]> --config <id>` | 把该配置当前的 Run 设为题目集的基线 |
 | `doki regress --suite <name> --config <id> [--json]` | 与基线比较，输出成绩单、退化题和判定结果；不达标时退出码为 1 |
-| `doki report [--suite <name[@vN]>] [--open]` | 生成静态 HTML 报表：对比矩阵与费用-通过率散点图 |
+| `doki report [--suite <name[@vN]>] [--round <name>] [--since/--until <time>] [--against <round\|since..until>] [--open]` | 生成静态 HTML 报表：对比矩阵与费用-通过率散点图；可只统计一个轮次或时间范围，并与另一组 Run 对比 |
 | `doki judge [--suite <name[@vN]>] [--config <id>]` | 用当前规则重新评判已记录的 Run，覆盖原 Verdict |
-| `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 及其 Verdict 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义；`--sandbox` 选择隔离器 |
+| `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 及其 Verdict 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义；`--sandbox` 选择隔离器；`--round` 指定轮次 |
 
 题面确认采用“编辑文件”的方式：core 不读取输入，交互式确认以后可以由 TUI 或 Web 界面在同一套 API 上实现。
 

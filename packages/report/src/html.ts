@@ -1,12 +1,16 @@
 import {
+  describeSelection,
   isSuspectTask,
   suspectTaskIds,
   SUSPECT_CASE_PASS_RATE,
   type Aggregate,
+  type ConfigComparison,
   type FailureReason,
   type ReportData,
+  type RunSelection,
   type RunSummary,
   type Scorecard,
+  type TaskChange,
   type TaskScore,
 } from '@doki/schema';
 import { paretoFront, type ParetoPoint } from './pareto.ts';
@@ -83,6 +87,55 @@ function matrix(cards: readonly Scorecard[], baselineConfigId: string | undefine
     ),
   ];
   return `<table><thead><tr><th>Task type</th>${head}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+}
+
+function pointsChange(before: number | null, after: number | null): string {
+  if (before === null || after === null) return '';
+  const points = Math.round((after - before) * 100);
+  return points === 0 ? 'no change' : `${points > 0 ? '+' : ''}${points} pts`;
+}
+
+function ratioChange(before: number | undefined, after: number | undefined): string {
+  if (!before || after === undefined) return '';
+  const change = Math.round((after / before - 1) * 100);
+  return change === 0 ? 'no change' : `${change > 0 ? '+' : ''}${change}%`;
+}
+
+/** The selected runs next to the ones they are compared with, per config. */
+function roundsSection(comparison: readonly ConfigComparison[], before: RunSelection, after: RunSelection): string {
+  const [old, now] = [escapeHtml(describeSelection(before)), escapeHtml(describeSelection(after))];
+  const value = (from: string, to: string, change: string) =>
+    `<td class="num">${from} → ${to}${change ? `<div class="detail">${change}</div>` : ''}</td>`;
+  const rows = comparison.map((c) => {
+    const { before: b, after: a } = c;
+    const cells =
+      c.comparedTasks === 0
+        ? '<td class="detail" colspan="5">no task was scored on both sides</td>'
+        : [
+            `<td class="num">${c.comparedTasks}</td>`,
+            value(`${percent(b.passRate)} (${b.passedRuns}/${b.scoredRuns})`, `${percent(a.passRate)} (${a.passedRuns}/${a.scoredRuns})`, pointsChange(b.passRate, a.passRate)),
+            value(`${b.stableTasks}/${b.tasks}`, `${a.stableTasks}/${a.tasks}`, ''),
+            value(dollars(b.avgCostUsd), dollars(a.avgCostUsd), ratioChange(b.avgCostUsd, a.avgCostUsd)),
+            value(duration(b.avgDurationMs), duration(a.avgDurationMs), ratioChange(b.avgDurationMs, a.avgDurationMs)),
+          ].join('');
+    return `<tr><th>${escapeHtml(c.configId)}</th>${cells}</tr>`;
+  });
+  const list = (changes: readonly TaskChange[], text: (t: TaskChange) => string) => changes.map((t) => `${escapeHtml(t.taskId)} (${text(t)})`).join(', ');
+  const notes = comparison.flatMap((c) => [
+    `<li><strong>${escapeHtml(c.configId)}</strong>: pass rate changed on ${
+      list(c.changedTasks, (t) => `${t.before.passedRuns}/${t.before.scoredRuns} → ${t.after.passedRuns}/${t.after.scoredRuns}`) || 'no task'
+    }</li>`,
+    ...(c.unevenTasks.length > 0
+      ? [`<li class="near">! ${escapeHtml(c.configId)}: the two sides do not have the same number of scored runs on ${c.unevenTasks.length} task(s): ${list(c.unevenTasks, (t) => `${t.before.scoredRuns} → ${t.after.scoredRuns} runs`)}</li>`]
+      : []),
+    ...(c.configChanged ? [`<li class="near">! ${escapeHtml(c.configId)}: the config was edited in between, so differences may come from that</li>`] : []),
+  ]);
+  return [
+    '<h3>Compared with other runs</h3>',
+    `<p class="detail">Before: ${old}. After: ${now}. Only tasks scored on both sides count here. With few runs per task, small changes can be chance.</p>`,
+    `<table><thead><tr><th>Config</th><th>Tasks</th><th>Pass rate</th><th>Stable tasks</th><th>Avg cost</th><th>Avg time</th></tr></thead><tbody>${rows.join('')}</tbody></table>`,
+    `<ul>${notes.join('')}</ul>`,
+  ].join('');
 }
 
 const W = 640;
@@ -304,12 +357,13 @@ function tasksSection(cards: readonly Scorecard[], runsHref: string | undefined)
   return `<h3>Tasks</h3><p class="detail">Every run of every task, per config.${links}</p>${table}`;
 }
 
-function section(entry: ReportData['suites'][number], options: ReportOptions): string {
+function section(entry: ReportData['suites'][number], data: ReportData, options: ReportOptions): string {
   const { name, version } = entry.suite;
   const cards = entry.scorecards;
   return [
     `<section><h2>${escapeHtml(name)}@v${version}</h2>`,
-    `<p class="muted">${cards.length} config(s); pass rates count scored runs only.</p>`,
+    `<p class="muted">${cards.length} config(s); pass rates count scored runs only.${entry.rounds ? ` Rounds: ${entry.rounds.map(escapeHtml).join(', ')}.` : ''}</p>`,
+    entry.comparison && data.against ? roundsSection(entry.comparison, data.against, data.selection ?? {}) : '',
     '<h3>Comparison matrix</h3>',
     matrix(cards, entry.baselineConfigId),
     '<h3>Cost and pass rate</h3>',
@@ -332,7 +386,7 @@ export interface ReportOptions {
 /** A self-contained HTML page (inline CSS and SVG, no scripts or network access), viewable offline. */
 export function renderReport(data: ReportData, options: ReportOptions = {}): string {
   const body = data.suites.length
-    ? data.suites.map((entry) => section(entry, options)).join('\n')
+    ? data.suites.map((entry) => section(entry, data, options)).join('\n')
     : '<p>No runs yet. Run a suite with <code>doki run</code>, then generate the report again.</p>';
   return [
     '<!doctype html>',
@@ -345,7 +399,7 @@ export function renderReport(data: ReportData, options: ReportOptions = {}): str
     '</head>',
     '<body>',
     '<h1>Doki report</h1>',
-    `<p class="muted">Generated ${escapeHtml(data.generatedAt)}</p>`,
+    `<p class="muted">Generated ${escapeHtml(data.generatedAt)}${data.selection ? ` · Counts only ${escapeHtml(describeSelection(data.selection))}` : ''}</p>`,
     body,
     '</body>',
     '</html>',

@@ -38,6 +38,11 @@ doki baseline set --suite bugfix --config claude-code     # 设为基线
 doki run --suite bugfix --config opencode --repeat 3
 doki regress --suite bugfix --config opencode             # 与基线对比，判定是否达标
 doki report --open          # 生成并打开 HTML 报表
+
+# 重跑一轮并和之前比较：用 --round 给每轮命名
+doki run --suite bugfix --config opencode --round r1
+doki run --suite bugfix --config opencode --round r2      # 例如升级 Agent 之后
+doki report --round r2 --against r1 --open
 ```
 
 任何时候都可以运行 `doki doctor` 查看下一步该做什么。

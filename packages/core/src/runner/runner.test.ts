@@ -96,6 +96,17 @@ describe('runSuite', () => {
     ]);
   });
 
+  it('records the round, and refuses a bad name before running anything', async () => {
+    const { suite, ledger: l } = await setup();
+    const events: RunEvent[] = [];
+    const [run] = await runSuite(l, { suite, config, adapter: fixes, repeat: 1, round: 'after-upgrade', onEvent: (e) => events.push(e) });
+    expect(l.getRun(run!.id)?.round).toBe('after-upgrade');
+    expect(events[0]).toMatchObject({ type: 'suite-start', round: 'after-upgrade' });
+
+    await expect(runSuite(l, { suite, config, adapter: fixes, repeat: 1, round: 'a..b' })).rejects.toThrow('invalid round name "a..b"');
+    expect(l.listRuns()).toHaveLength(1);
+  });
+
   it('puts working copies in the given work directory', async () => {
     const { suite, ledger: l } = await setup();
     const workDir = await mkdtemp(join(tmpdir(), 'doki-runner-work-'));
