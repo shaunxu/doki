@@ -65,14 +65,66 @@ export interface Scorecard {
   tasks: TaskScore[];
 }
 
+/** Which runs to count: those of a round, those started in a time range, or both. Empty means every run. */
+export interface RunSelection {
+  round?: string;
+  /** ISO 8601; runs started at or after it. */
+  since?: string;
+  /** ISO 8601; runs started before it. */
+  until?: string;
+}
+
+/** e.g. `round "r2"` or `runs started from 2026-12-24T00:00:00.000Z until 2026-12-25T00:00:00.000Z`. */
+export function describeSelection({ round, since, until }: RunSelection): string {
+  const time = [...(since !== undefined ? [`from ${since}`] : []), ...(until !== undefined ? [`until ${until}`] : [])].join(' ');
+  if (round === undefined) return time ? `runs started ${time}` : 'all runs';
+  return `round "${round}"${time ? ` (runs started ${time})` : ''}`;
+}
+
+/** Passed and scored runs of a task on one side of a comparison. */
+export interface PassCount {
+  passedRuns: number;
+  scoredRuns: number;
+}
+
+/** A task that differs between the two sides of a comparison. */
+export interface TaskChange {
+  taskId: string;
+  before: PassCount;
+  after: PassCount;
+}
+
+/** How one config did in one selection of runs compared with another. */
+export interface ConfigComparison {
+  configId: string;
+  /** The config itself was edited in between, so differences may come from that. */
+  configChanged: boolean;
+  /** Tasks scored on both sides; the totals and `changedTasks` are limited to them. */
+  comparedTasks: number;
+  before: Aggregate;
+  after: Aggregate;
+  /** Compared tasks whose pass rate changed. */
+  changedTasks: TaskChange[];
+  /** Tasks with a different number of scored runs on the two sides, e.g. because a round was not finished. */
+  unevenTasks: TaskChange[];
+}
+
 /** Everything a report shows: per suite version, the scorecard of every config that ran it. */
 export interface ReportData {
   generatedAt: string;
+  /** The runs counted, when not all of them. */
+  selection?: RunSelection;
+  /** The runs they are compared with; each suite then has a `comparison`. */
+  against?: RunSelection;
   suites: {
     suite: { name: string; version: number };
     /** Config id of the suite's baseline, when it is on this version. */
     baselineConfigId?: string;
+    /** Named rounds among the counted runs, in order of their first run; absent when there are none. */
+    rounds?: string[];
     scorecards: Scorecard[];
+    /** Per config that ran on either side, sorted by id. */
+    comparison?: ConfigComparison[];
   }[];
 }
 

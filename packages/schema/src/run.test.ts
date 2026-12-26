@@ -38,6 +38,15 @@ describe('run', () => {
     if (!empty.ok) expect(empty.issues.map((i) => i.path)).toEqual(['env.sandbox']);
   });
 
+  it('records a round by name, optional and never mistakable for a time range', () => {
+    for (const round of ['r2', 'v0.2_after-upgrade', '第二轮', '2026-12-25']) expect(validateRun({ ...run, round }).ok).toBe(true);
+    for (const round of ['', 'a..b', '-r', 'a b', 'a/b']) {
+      const result = validateRun({ ...run, round });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.issues.map((i) => i.path)).toEqual(['round']);
+    }
+  });
+
   it('accepts signs of cheating of known kinds', () => {
     const sign = { kind: 'later-commit', match: 'abc1234', excerpt: 'git show abc1234' };
     expect(validateRun({ ...run, cheating: [sign] }).ok).toBe(true);

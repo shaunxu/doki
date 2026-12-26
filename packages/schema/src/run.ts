@@ -87,6 +87,12 @@ export interface RunEnvironment {
   sandbox?: string;
 }
 
+/**
+ * Names a round: letters, digits, ".", "_" and "-", starting with a letter or digit. ".." is reserved for
+ * time ranges, so a round name can never be mistaken for one.
+ */
+export const ROUND_PATTERN = /^(?!.*\.\.)[\p{L}\p{N}][\p{L}\p{N}._-]*$/u;
+
 /** The Nth attempt of one Task under one Config. */
 export interface Run {
   id: string;
@@ -95,8 +101,13 @@ export interface Run {
   configId: string;
   /** SHA-256 of the full config (incl. file hashes), so edits to a config under the same id are visible. */
   configHash: string;
-  /** 1-based attempt number within this task × config. */
+  /** 1-based attempt number within this task × config, counted from 1 again by every `doki run`. */
   attempt: number;
+  /**
+   * The evaluation round the run belongs to, when one was named. Several `doki run` calls can share a round
+   * (one per config, or a later one finishing an interrupted round).
+   */
+  round?: string;
   status: RunStatus;
   exitCode?: number;
   startedAt: string;
@@ -154,6 +165,7 @@ export const validateRun = validator<Run>(
     configId: string({ nonEmpty: true }),
     configHash: sha256(),
     attempt: integer(1),
+    round: optional(string({ pattern: ROUND_PATTERN, describe: 'a round name (letters, digits, ".", "_", "-")' })),
     status: oneOf(RUN_STATUSES),
     exitCode: optional(integer()),
     startedAt: isoDate(),

@@ -2,7 +2,7 @@ import type { Command } from 'commander';
 import { createDoki, type RunEvent } from '@doki/core';
 import type { CheatingSignKind, Run, Verdict } from '@doki/schema';
 import type { CliContext, CliIO } from '../context.ts';
-import { parsePositive } from '../options.ts';
+import { parsePositive, parseRound } from '../options.ts';
 
 interface RunFlags {
   repo: string;
@@ -11,6 +11,7 @@ interface RunFlags {
   adapter?: string;
   model?: string;
   repeat?: number;
+  round?: string;
   task?: string[];
   setup?: string;
   timeout?: number;
@@ -34,7 +35,7 @@ export const NO_SANDBOX_WARNING =
 function reporter(io: CliIO): (event: RunEvent) => void {
   return (event) => {
     if (event.type === 'suite-start') {
-      io.out(`Running ${event.suite} with ${event.configId}: ${event.total} runs`);
+      io.out(`Running ${event.suite} with ${event.configId}: ${event.total} runs${event.round !== undefined ? ` (round ${event.round})` : ''}`);
       if (event.sandbox === 'none') io.out(NO_SANDBOX_WARNING);
       else io.out(`Agents run in the ${event.sandbox} sandbox`);
     }
@@ -90,6 +91,7 @@ export function registerRun(program: Command, { io, adapters, sandboxes }: CliCo
     .option('--adapter <id>', `define the config inline with this host: ${adapters.map((a) => a.id).join(', ')}`)
     .option('--model <model>', 'model for an inline config')
     .option('--repeat <n>', 'attempts per task (default: doki.config, else 3)', parsePositive)
+    .option('--round <name>', 'record the runs under this round; use the same name for other configs or to finish an interrupted round', parseRound)
     .option('--task <id...>', 'only run these tasks')
     .option('--setup <cmd>', 'shell command run in each checkout before the agent (default: doki.config)')
     .option('--timeout <minutes>', 'agent time limit per run (default: doki.config, else 30)', parsePositive)
@@ -114,6 +116,7 @@ export function registerRun(program: Command, { io, adapters, sandboxes }: CliCo
           configId: opts.config,
           ...(opts.adapter ? { define: { adapter: opts.adapter, ...(opts.model ? { model: opts.model } : {}) } } : {}),
           ...(opts.repeat !== undefined ? { repeat: opts.repeat } : {}),
+          ...(opts.round !== undefined ? { round: opts.round } : {}),
           ...(opts.task ? { taskIds: opts.task } : {}),
           ...(opts.setup ? { setupCommand: opts.setup } : {}),
           ...(opts.timeout !== undefined ? { agentTimeoutMs: opts.timeout * 60_000 } : {}),

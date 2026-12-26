@@ -1,5 +1,6 @@
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { ROUND_PATTERN } from '@doki/schema';
 import type { AgentAdapter, AgentConfig, AgentOutputSummary, ReferenceCheck, Run, Verdict, RunEnvironment, RunStatus, Suite, Task } from '@doki/schema';
 import { detectAgent } from '../agents/detect.ts';
 import { fanOut, type EventSink, type RunEvent } from '../events/events.ts';
@@ -27,6 +28,8 @@ export interface RunSuiteOptions {
   adapter: AgentAdapter;
   /** Attempts per task. Default 3. */
   repeat?: number;
+  /** Records the runs under this round (see `Run.round`). */
+  round?: string;
   /** Only run these task ids. */
   taskIds?: readonly string[];
   /** Shell command run in each worktree before the agent, e.g. `pnpm install --frozen-lockfile`. */
@@ -115,6 +118,10 @@ export async function runEnvironment(adapter: AgentAdapter, sandbox: Sandbox = n
 export async function runSuite(ledger: Ledger, options: RunSuiteOptions): Promise<Run[]> {
   const repeat = options.repeat ?? 3;
   if (!Number.isInteger(repeat) || repeat < 1) throw new RangeError(`repeat must be a positive integer, got ${repeat}`);
+  // Checked here, not when the first run is saved: by then an agent run has been paid for.
+  if (options.round !== undefined && !ROUND_PATTERN.test(options.round)) {
+    throw new Error(`invalid round name "${options.round}"; use letters, digits, ".", "_" and "-", without ".."`);
+  }
   if (options.config.adapter !== options.adapter.id) {
     throw new Error(`config "${options.config.id}" uses adapter "${options.config.adapter}", not "${options.adapter.id}"`);
   }
@@ -138,6 +145,7 @@ export async function runSuite(ledger: Ledger, options: RunSuiteOptions): Promis
     configId: options.config.id,
     total,
     sandbox: sandbox.kind,
+    ...(options.round !== undefined ? { round: options.round } : {}),
   });
 
   const runs: Run[] = [];
@@ -287,6 +295,7 @@ async function runOnce(ledger: Ledger, task: Task, attempt: number, ctx: RunCont
     configId: ctx.config.id,
     configHash: ctx.configHash,
     attempt,
+    ...(ctx.round !== undefined ? { round: ctx.round } : {}),
     startedAt: startedAt.toISOString(),
     artifacts: { diff: RUN_ARTIFACTS.diff, trace: RUN_ARTIFACTS.trace } as Run['artifacts'],
     env: ctx.env,

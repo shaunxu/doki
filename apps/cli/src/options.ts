@@ -1,4 +1,5 @@
 import { InvalidArgumentError } from 'commander';
+import { ROUND_PATTERN, type RunSelection } from '@doki/schema';
 
 /** Commander parser for non-negative integer options. */
 export function parseCount(value: string): number {
@@ -12,4 +13,30 @@ export function parsePositive(value: string): number {
   const n = Number(value);
   if (!Number.isInteger(n) || n < 1) throw new InvalidArgumentError('expected a positive integer');
   return n;
+}
+
+/** Commander parser for a round name. */
+export function parseRound(value: string): string {
+  if (!ROUND_PATTERN.test(value)) throw new InvalidArgumentError('expected letters, digits, ".", "_" and "-", without ".."');
+  return value;
+}
+
+const TIME = /^(\d{4}-\d{2}-\d{2})(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+
+/** Commander parser for a point in time, as ISO 8601 in UTC. Without a zone it is local; a date alone is its midnight. */
+export function parseTime(value: string): string {
+  const match = TIME.exec(value);
+  // A bare date would be read as midnight UTC, unlike a date with a time.
+  const time = match ? new Date(match[2] ? value : `${value}T00:00`) : undefined;
+  if (!time || Number.isNaN(time.getTime())) throw new InvalidArgumentError('expected a date or time such as 2026-12-25 or 2026-12-25T14:00');
+  return time.toISOString();
+}
+
+/** Commander parser for a round name or a time range: `<since>..<until>`, either end may be left out. */
+export function parseSelection(value: string): RunSelection {
+  const parts = value.split('..');
+  if (parts.length === 1) return { round: parseRound(value) };
+  const [since, until] = parts;
+  if (parts.length > 2 || (!since && !until)) throw new InvalidArgumentError('expected a round name or a time range such as 2026-12-24..2026-12-25');
+  return { ...(since ? { since: parseTime(since) } : {}), ...(until ? { until: parseTime(until) } : {}) };
 }
