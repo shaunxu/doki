@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -10,6 +11,17 @@ const execFileAsync = promisify(execFile);
 const bin = fileURLToPath(new URL('../src/bin.ts', import.meta.url));
 const doki = (args: string[], cwd?: string) =>
   execFileAsync(process.execPath, ['--conditions=@doki/source', bin, ...args], { cwd });
+
+/** Runs doki with one output already closed by its reader; resolves the exit code and what the other one received. */
+const dokiWithClosed = (closed: 'stdout' | 'stderr', args: string[], cwd: string) =>
+  new Promise<{ code: number | null; other: string }>((resolve, reject) => {
+    const child = spawn(process.execPath, ['--conditions=@doki/source', bin, ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    child[closed].destroy();
+    let other = '';
+    child[closed === 'stdout' ? 'stderr' : 'stdout'].on('data', (chunk) => (other += chunk));
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, other }));
+  });
 
 describe('doki CLI (e2e)', () => {
   let repo: TempRepo | undefined;
@@ -45,6 +57,16 @@ describe('doki CLI (e2e)', () => {
     expect(loaded.stderr).toBe('');
     expect(JSON.parse(loaded.stdout)).toMatchObject({ testCommand: 'npm test -- {files}', setupCommand: 'npm install', repeat: 3 });
     expect((await doki(['init'], repo.path)).stdout).toContain('Kept existing doki.config.ts');
+  });
+
+  it('finishes its work and keeps its exit code when the output pipe is closed', async () => {
+    repo = await createTempRepo([{ message: 'init', files: { 'package.json': '{"type":"module"}' } }]);
+    // Several lines of output, each written to the closed pipe.
+    expect(await dokiWithClosed('stdout', ['init'], repo.path)).toEqual({ code: 0, other: '' });
+    expect(existsSync(join(repo.path, '.gitignore'))).toBe(true);
+    expect(await dokiWithClosed('stdout', ['doctor'], repo.path)).toEqual({ code: 0, other: '' });
+    // A crash would exit with 1.
+    expect(await dokiWithClosed('stderr', ['report', '--against', 'r1'], repo.path)).toEqual({ code: 2, other: '' });
   });
 
   // Opt-in: checks the real hosts are installed (`pnpm test:agents`). Never calls a model.
