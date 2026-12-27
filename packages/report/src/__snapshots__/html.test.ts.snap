@@ -41,7 +41,7 @@ svg .frontier { stroke: var(--front); fill: none; stroke-width: 2; stroke-dashar
 </head>
 <body>
 <h1>Doki report</h1>
-<p class="muted">Generated 2026-12-17T10:00:00.000Z</p>
+<p class="muted">Generated 2026-12-17 10:00 (UTC+00:00)</p>
 <section><h2>bugfix@v2</h2>
 <p class="muted">4 config(s); pass rates count scored runs only.</p>
 <h3>Comparison matrix</h3>

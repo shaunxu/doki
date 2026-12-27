@@ -1,5 +1,6 @@
 import {
   describeSelection,
+  formatTime,
   isSuspectTask,
   suspectTaskIds,
   SUSPECT_CASE_PASS_RATE,
@@ -102,8 +103,8 @@ function ratioChange(before: number | undefined, after: number | undefined): str
 }
 
 /** The selected runs next to the ones they are compared with, per config. */
-function roundsSection(comparison: readonly ConfigComparison[], before: RunSelection, after: RunSelection): string {
-  const [old, now] = [escapeHtml(describeSelection(before)), escapeHtml(describeSelection(after))];
+function roundsSection(comparison: readonly ConfigComparison[], before: RunSelection, after: RunSelection, timeZone: string | undefined): string {
+  const [old, now] = [escapeHtml(describeSelection(before, timeZone)), escapeHtml(describeSelection(after, timeZone))];
   const value = (from: string, to: string, change: string) =>
     `<td class="num">${from} → ${to}${change ? `<div class="detail">${change}</div>` : ''}</td>`;
   const rows = comparison.map((c) => {
@@ -363,7 +364,7 @@ function section(entry: ReportData['suites'][number], data: ReportData, options:
   return [
     `<section><h2>${escapeHtml(name)}@v${version}</h2>`,
     `<p class="muted">${cards.length} config(s); pass rates count scored runs only.${entry.rounds ? ` Rounds: ${entry.rounds.map(escapeHtml).join(', ')}.` : ''}</p>`,
-    entry.comparison && data.against ? roundsSection(entry.comparison, data.against, data.selection ?? {}) : '',
+    entry.comparison && data.against ? roundsSection(entry.comparison, data.against, data.selection ?? {}, options.timeZone) : '',
     '<h3>Comparison matrix</h3>',
     matrix(cards, entry.baselineConfigId),
     '<h3>Cost and pass rate</h3>',
@@ -381,6 +382,8 @@ function section(entry: ReportData['suites'][number], data: ReportData, options:
 export interface ReportOptions {
   /** Where the run directories (`.doki/runs`) are, relative to the report file. Without it, runs are not linked. */
   runsHref?: string;
+  /** IANA name of the time zone to show times in (default: the machine's). */
+  timeZone?: string;
 }
 
 /** A self-contained HTML page (inline CSS and SVG, no scripts or network access), viewable offline. */
@@ -399,7 +402,7 @@ export function renderReport(data: ReportData, options: ReportOptions = {}): str
     '</head>',
     '<body>',
     '<h1>Doki report</h1>',
-    `<p class="muted">Generated ${escapeHtml(data.generatedAt)}${data.selection ? ` · Counts only ${escapeHtml(describeSelection(data.selection))}` : ''}</p>`,
+    `<p class="muted">Generated ${escapeHtml(formatTime(data.generatedAt, options.timeZone))}${data.selection ? ` · Counts only ${escapeHtml(describeSelection(data.selection, options.timeZone))}` : ''}</p>`,
     body,
     '</body>',
     '</html>',

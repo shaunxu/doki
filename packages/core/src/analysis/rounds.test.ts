@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AgentConfig, Run, Suite, Task } from '@doki/schema';
+import { formatTime, type AgentConfig, type Run, type Suite, type Task } from '@doki/schema';
 import { createTempRepo, type TempRepo } from '@doki/testkit';
 import { openLedger } from '../ledger/ledger.ts';
 import { collectReport } from './service.ts';
@@ -123,7 +123,7 @@ describe('collectReport: rounds', () => {
     const path = await record([['x', 'a', true, 1], ['x', 'a', true, 2, 'r1'], ['x', 'a', true, 3, 'r2']]);
     expect(() => collectReport(path, { select: { round: 'nope' } })).toThrow('no runs match round "nope"; rounds with runs: r1, r2');
     expect(() => collectReport(path, { suite: 'other', select: { round: 'r1' } })).toThrow('rounds with runs: none (name one with doki run --round)');
-    expect(() => collectReport(path, { select: { since: '2027-01-01T00:00:00Z' } })).toThrow('no runs match runs started from 2027-01-01T00:00:00Z');
+    expect(() => collectReport(path, { select: { since: '2027-01-01T00:00:00Z' } })).toThrow(`no runs match runs started from ${formatTime('2027-01-01T00:00:00Z')}`);
     expect(() => collectReport(path, { select: { round: 'r1' }, against: { round: 'nope' } })).toThrow('no runs match round "nope"');
     expect(() => collectReport(path, { select: { round: 'r1' }, against: { until: '2026-12-03T00:00:00Z' } })).toThrow(/share 1 run\(s\)/);
     expect(() => collectReport(path, { against: { round: 'r1' } })).toThrow('also select the runs to compare');

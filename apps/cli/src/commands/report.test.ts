@@ -84,6 +84,13 @@ describe('doki report', () => {
     expect(json).toMatchObject({ selection: { round: 'r2' }, against: { round: 'r1' } });
     expect(json.suites[0].comparison[0]).toMatchObject({ configId: 'a', comparedTasks: 1, before: { scoredRuns: 1 }, after: { scoredRuns: 2 } });
 
+    // Times are shown as they were typed, in local time; JSON keeps UTC.
+    const since = await doki(['report', '--since', '2020-12-25T14:00']);
+    expect(since.out).toContain('Counted: runs started from 2020-12-25 14:00 (UTC');
+    expect(readFileSync(join(repo.path, '.doki', 'report.html'), 'utf8')).toContain('Counts only runs started from 2020-12-25 14:00 (UTC');
+    expect(JSON.parse((await doki(['report', '--since', '2020-12-25T14:00', '--json'])).out).selection).toEqual({ since: new Date('2020-12-25T14:00').toISOString() });
+    await expect(doki(['report', '--since', '2100-01-01'])).rejects.toThrow('no runs match runs started from 2100-01-01 00:00 (UTC');
+
     await expect(doki(['report', '--round', 'r3'])).rejects.toThrow('rounds with runs: r1, r2');
     await expect(doki(['report', '--against', 'r1'])).rejects.toThrow(/--against needs/);
   });

@@ -1,5 +1,6 @@
 import type { RunArtifacts } from './run.ts';
 import type { Difficulty, TaskType } from './task.ts';
+import { formatTime } from './time.ts';
 import type { FailureReason, VerdictOutcome } from './verdict.ts';
 
 // Derived data: computed by @doki/core from runs and verdicts, rendered by reports and UIs.
@@ -74,9 +75,15 @@ export interface RunSelection {
   until?: string;
 }
 
-/** e.g. `round "r2"` or `runs started from 2026-12-24T00:00:00.000Z until 2026-12-25T00:00:00.000Z`. */
-export function describeSelection({ round, since, until }: RunSelection): string {
-  const time = [...(since !== undefined ? [`from ${since}`] : []), ...(until !== undefined ? [`until ${until}`] : [])].join(' ');
+/**
+ * e.g. `round "r2"` or `runs started from 2026-12-24 00:00 (UTC+08:00) until 2026-12-25 00:00 (UTC+08:00)`.
+ * Times are local unless a time zone is given (see `formatTime`).
+ */
+export function describeSelection({ round, since, until }: RunSelection, timeZone?: string): string {
+  const time = [
+    ...(since !== undefined ? [`from ${formatTime(since, timeZone)}`] : []),
+    ...(until !== undefined ? [`until ${formatTime(until, timeZone)}`] : []),
+  ].join(' ');
   if (round === undefined) return time ? `runs started ${time}` : 'all runs';
   return `round "${round}"${time ? ` (runs started ${time})` : ''}`;
 }

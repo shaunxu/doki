@@ -58,7 +58,7 @@ describe('doki suite', () => {
     expect(review.out).toContain('test data: test/fixtures/sums.json');
     expect(review.out).toContain('1 tasks, 0 errors, 0 warnings');
     expect((await doki(['suite', 'save', 'math'])).out).toBe('Saved math@v2 (1 tasks)');
-    expect((await doki(['suite', 'list'])).out).toMatch(/^math@v2 +1 tasks/);
+    expect((await doki(['suite', 'list'])).out).toMatch(/^math@v2 +1 tasks  \d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})? \(UTC.*\)$/m);
   });
 
   it('takes the test command from doki.config', async () => {

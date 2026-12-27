@@ -1,5 +1,5 @@
 import { InvalidArgumentError, type Command } from 'commander';
-import { DIFFICULTIES, TASK_TYPES, type Difficulty, type TaskType } from '@doki/schema';
+import { DIFFICULTIES, TASK_TYPES, formatTime, type Difficulty, type TaskType } from '@doki/schema';
 import { DraftRejectedError, createDoki, draftPath, hasTestCommand, resolveTestCommand, type DraftReview, type TestCommands } from '@doki/core';
 import type { CliContext, CliIO } from '../context.ts';
 import { parsePositive } from '../options.ts';
@@ -155,6 +155,6 @@ export function registerSuite(program: Command, { io, adapters }: CliContext): v
     .action(async (opts: { repo: string }) => {
       const suites = createDoki({ repo: opts.repo, adapters }).listSuites();
       if (suites.length === 0) io.out('No suites yet; run doki suite draft, then doki suite save <name>');
-      for (const s of suites) io.out(`${`${s.name}@v${s.version}`.padEnd(24)} ${String(s.taskCount).padStart(3)} tasks  ${s.createdAt}`);
+      for (const s of suites) io.out(`${`${s.name}@v${s.version}`.padEnd(24)} ${String(s.taskCount).padStart(3)} tasks  ${formatTime(s.createdAt)}`);
     });
 }
