@@ -42,4 +42,10 @@ describe('describeSelection', () => {
     expect(describeSelection({ since: 'A', until: 'B' })).toBe('runs started from A until B');
     expect(describeSelection({ round: 'r2', until: 'B' })).toBe('round "r2" (runs started until B)');
   });
+
+  it('shows times in the given zone', () => {
+    expect(describeSelection({ since: '2026-12-24T16:00:00.000Z', until: '2026-12-25T06:00:00.000Z' }, 'Asia/Shanghai')).toBe(
+      'runs started from 2026-12-25 00:00 (UTC+08:00) until 2026-12-25 14:00 (UTC+08:00)',
+    );
+  });
 });

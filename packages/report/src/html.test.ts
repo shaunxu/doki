@@ -42,7 +42,7 @@ const data: ReportData = {
 
 describe('renderReport', () => {
   it('renders the matrix and the cost/pass-rate scatter as one static page', () => {
-    expect(renderReport(data)).toMatchSnapshot();
+    expect(renderReport(data, { timeZone: 'UTC' })).toMatchSnapshot();
   });
 
   it('is self-contained and escapes user-provided text', () => {
@@ -203,12 +203,14 @@ describe('renderReport: comparison of rounds', () => {
         ],
       },
     ],
-  });
+  }, { timeZone: 'Asia/Shanghai' });
 
   it('says which runs are counted and what they are compared with', () => {
     expect(html).toContain('Counts only round &quot;r2&quot;');
     expect(html).toContain('Rounds: r2.');
-    expect(html).toContain('Before: runs started until 2026-12-25T00:00:00.000Z. After: round &quot;r2&quot;.');
+    expect(html).toContain('Before: runs started until 2026-12-25 08:00 (UTC+08:00). After: round &quot;r2&quot;.');
+    expect(html).toContain('Generated 2026-12-17 18:00 (UTC+08:00)');
+    expect(html).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:/);
   });
 
   it('shows the change per config, the tasks behind it and what makes it unfair', () => {
