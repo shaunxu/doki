@@ -26,7 +26,7 @@ export interface RunSuiteOptions {
   suite: Suite;
   config: AgentConfig;
   adapter: AgentAdapter;
-  /** Attempts per task. Default 3. */
+  /** Attempts per task. Default `DEFAULT_REPEAT`. */
   repeat?: number;
   /** Records the runs under this round (see `Run.round`). */
   round?: string;
@@ -66,6 +66,17 @@ export interface RunSuiteOptions {
 }
 
 const MINUTE = 60_000;
+
+/** Attempts per task when neither the caller nor `doki.config` says. */
+export const DEFAULT_REPEAT = 3;
+
+/** The tasks to run: all, or the given ids. Throws on an id the suite does not have. */
+export function selectTasks(suite: Suite, taskIds: readonly string[] | undefined): Task[] {
+  if (!taskIds) return [...suite.tasks];
+  const missing = taskIds.filter((id) => !suite.tasks.some((t) => t.id === id));
+  if (missing.length > 0) throw new Error(`unknown task id(s) in ${suite.name}@v${suite.version}: ${missing.join(', ')}`);
+  return suite.tasks.filter((t) => taskIds.includes(t.id));
+}
 
 /** Metrics the adapter read from the agent's output; empty when it cannot parse it. */
 async function readReport(adapter: AgentAdapter, traceFile: string): Promise<AgentOutputSummary> {
@@ -116,7 +127,7 @@ export async function runEnvironment(adapter: AgentAdapter, sandbox: Sandbox = n
  * the agent has finished. A failing run never stops the others; an aborted run is discarded.
  */
 export async function runSuite(ledger: Ledger, options: RunSuiteOptions): Promise<Run[]> {
-  const repeat = options.repeat ?? 3;
+  const repeat = options.repeat ?? DEFAULT_REPEAT;
   if (!Number.isInteger(repeat) || repeat < 1) throw new RangeError(`repeat must be a positive integer, got ${repeat}`);
   // Checked here, not when the first run is saved: by then an agent run has been paid for.
   if (options.round !== undefined && !ROUND_PATTERN.test(options.round)) {
@@ -125,11 +136,7 @@ export async function runSuite(ledger: Ledger, options: RunSuiteOptions): Promis
   if (options.config.adapter !== options.adapter.id) {
     throw new Error(`config "${options.config.id}" uses adapter "${options.config.adapter}", not "${options.adapter.id}"`);
   }
-  const tasks = options.taskIds
-    ? options.suite.tasks.filter((t) => options.taskIds!.includes(t.id))
-    : [...options.suite.tasks];
-  const missing = options.taskIds?.filter((id) => !tasks.some((t) => t.id === id)) ?? [];
-  if (missing.length > 0) throw new Error(`unknown task id(s) in ${options.suite.name}@v${options.suite.version}: ${missing.join(', ')}`);
+  const tasks = selectTasks(options.suite, options.taskIds);
 
   // Fail fast on a config the host cannot run (e.g. an unknown param) instead of erroring every run.
   options.adapter.buildInvocation({ prompt: '', cwd: ledger.repo, config: options.config });

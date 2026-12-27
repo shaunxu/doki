@@ -15,6 +15,13 @@ export function parsePositive(value: string): number {
   return n;
 }
 
+/** Commander parser for an amount in US dollars. */
+export function parseDollars(value: string): number {
+  const n = Number(value);
+  if (value.trim() === '' || !Number.isFinite(n) || n < 0) throw new InvalidArgumentError('expected an amount in US dollars, e.g. 2.5');
+  return n;
+}
+
 /** Commander parser for a round name. */
 export function parseRound(value: string): string {
   if (!ROUND_PATTERN.test(value)) throw new InvalidArgumentError('expected letters, digits, ".", "_" and "-", without ".."');
