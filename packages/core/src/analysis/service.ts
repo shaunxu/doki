@@ -21,14 +21,29 @@ function requireSuite(ledger: Ledger, name: string, version?: number): Suite {
   return suite;
 }
 
-/** Runs of a config on a suite version, limited to the config's latest version (by hash). */
-function latestRuns(ledger: Ledger, suite: Suite, configId: string, exclude: ReadonlySet<string> = new Set()): Run[] {
-  const runs = ledger
-    .listRuns({ suite: { name: suite.name, version: suite.version }, configId })
-    .filter((r) => !exclude.has(r.id));
+/**
+ * The selected runs of a config on a suite version, limited to the config's latest version (by hash) among them.
+ * Runs of the baseline are left out, so no run is compared with itself; `excluded` counts the selected ones.
+ */
+function latestRuns(
+  ledger: Ledger,
+  suite: Suite,
+  configId: string,
+  select: RunSelection = {},
+  baselineRuns: ReadonlySet<string> = new Set(),
+): { runs: Run[]; excluded: number } {
+  const what = `runs of ${suite.name}@v${suite.version} with config "${configId}"`;
+  const all = ledger.listRuns({ suite: { name: suite.name, version: suite.version }, configId });
+  const selected = all.length > 0 ? selectRuns(all, select, what) : [];
+  const runs = selected.filter((r) => !baselineRuns.has(r.id));
   const latest = runs.at(-1);
-  if (!latest) throw new Error(`no runs of ${suite.name}@v${suite.version} with config "${configId}"; run doki run first`);
-  return runs.filter((r) => r.configHash === latest.configHash);
+  if (!latest) {
+    if (selected.length > 0 && !isEmpty(select)) {
+      throw new Error(`all ${selected.length} ${what} in ${describeSelection(select)} belong to the baseline; select other runs to compare with it`);
+    }
+    throw new Error(`no ${what}; run doki run first`);
+  }
+  return { runs: runs.filter((r) => r.configHash === latest.configHash), excluded: selected.length - runs.length };
 }
 
 export interface BaselineOptions {
@@ -36,15 +51,25 @@ export interface BaselineOptions {
   /** Latest version when omitted. */
   suiteVersion?: number;
   configId: string;
+  /** Only use these runs. Default: all. */
+  select?: RunSelection;
   now?: () => Date;
 }
 
-/** Fixes the current runs of a config as the suite's baseline. */
-export function setBaseline(repo: string, options: BaselineOptions): { baseline: Baseline; scorecard: Scorecard } {
+export interface BaselineResult {
+  baseline: Baseline;
+  scorecard: Scorecard;
+  /** The runs asked for, when not all of them. */
+  selection?: RunSelection;
+}
+
+/** Fixes the current runs of a config, or the selected ones, as the suite's baseline. */
+export function setBaseline(repo: string, options: BaselineOptions): BaselineResult {
+  const { select = {} } = options;
   const ledger = openLedger(repo);
   try {
     const suite = requireSuite(ledger, options.suite, options.suiteVersion);
-    const runs = latestRuns(ledger, suite, options.configId);
+    const { runs } = latestRuns(ledger, suite, options.configId, select);
     const baseline: Baseline = {
       suite: { name: suite.name, version: suite.version },
       configId: options.configId,
@@ -57,7 +82,7 @@ export function setBaseline(repo: string, options: BaselineOptions): { baseline:
       { suite: baseline.suite, configId: baseline.configId, configHash: baseline.configHash },
       resultsOf(ledger, suite, runs),
     );
-    return { baseline, scorecard };
+    return { baseline, scorecard, ...(isEmpty(select) ? {} : { selection: select }) };
   } finally {
     ledger.close();
   }
@@ -66,15 +91,18 @@ export function setBaseline(repo: string, options: BaselineOptions): { baseline:
 export interface RegressOptions {
   suite: string;
   configId: string;
+  /** Only judge these runs of the config. Default: all. */
+  select?: RunSelection;
   /** Overrides `regress` in doki.config, which overrides the defaults. */
   rules?: RegressRules;
 }
 
 /**
  * Compares a config with the suite's baseline, on the baseline's suite version.
- * When it is the baseline's own config, only runs made after the baseline count.
+ * Runs the baseline consists of never count for the config, so the baseline's own config needs other runs.
  */
 export async function regress(repo: string, options: RegressOptions): Promise<RegressReport> {
+  const { select = {} } = options;
   const project = (await loadProjectConfig(repo))?.config ?? {};
   const ledger = openLedger(repo);
   try {
@@ -86,8 +114,8 @@ export async function regress(repo: string, options: RegressOptions): Promise<Re
       if (!run) throw new Error(`baseline run ${id} is missing from .doki/runs; set the baseline again`);
       return run;
     });
-    const candidateRuns = latestRuns(ledger, suite, options.configId, new Set(baseline.runIds));
-    return compareWithBaseline(
+    const { runs: candidateRuns, excluded } = latestRuns(ledger, suite, options.configId, select, new Set(baseline.runIds));
+    const report = compareWithBaseline(
       { meta: { suite: baseline.suite, configId: baseline.configId, configHash: baseline.configHash }, results: resultsOf(ledger, suite, baseRuns) },
       {
         meta: { suite: baseline.suite, configId: options.configId, configHash: candidateRuns[0]!.configHash },
@@ -95,6 +123,7 @@ export async function regress(repo: string, options: RegressOptions): Promise<Re
       },
       { ...project.regress, ...options.rules },
     );
+    return isEmpty(select) ? report : { ...report, selection: select, excludedRuns: excluded };
   } finally {
     ledger.close();
   }
@@ -113,8 +142,8 @@ export interface ReportOptions {
 
 const isEmpty = (s: RunSelection) => s.round === undefined && s.since === undefined && s.until === undefined;
 
-/** The runs in the selection. Throws when it names a round or range without any. */
-function selectRuns(runs: readonly Run[], selection: RunSelection): Run[] {
+/** The runs in the selection. Throws when it names a round or range without any; `what` says there which runs were searched. */
+function selectRuns(runs: readonly Run[], selection: RunSelection, what = 'runs'): Run[] {
   const since = selection.since === undefined ? -Infinity : Date.parse(selection.since);
   const until = selection.until === undefined ? Infinity : Date.parse(selection.until);
   if (Number.isNaN(since) || Number.isNaN(until)) throw new Error(`invalid time range: ${describeSelection(selection)}`);
@@ -125,7 +154,7 @@ function selectRuns(runs: readonly Run[], selection: RunSelection): Run[] {
   if (selected.length === 0 && !isEmpty(selection)) {
     const known = roundsOf(runs);
     const hint = selection.round === undefined ? '' : `; rounds with runs: ${known.join(', ') || 'none (name one with doki run --round)'}`;
-    throw new Error(`no runs match ${describeSelection(selection)}${hint}`);
+    throw new Error(`no ${what} match ${describeSelection(selection)}${hint}`);
   }
   return selected;
 }

@@ -43,6 +43,7 @@ doki report --open          # 生成并打开 HTML 报表
 doki run --suite bugfix --config opencode --round r1
 doki run --suite bugfix --config opencode --round r2      # 例如升级 Agent 之后
 doki report --round r2 --against r1 --open
+doki regress --suite bugfix --config opencode --round r2  # 只判定这一轮是否达标
 ```
 
 任何时候都可以运行 `doki doctor` 查看下一步该做什么。

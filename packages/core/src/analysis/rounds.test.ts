@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { formatTime, type AgentConfig, type Run, type Suite, type Task } from '@doki/schema';
 import { createTempRepo, type TempRepo } from '@doki/testkit';
 import { openLedger } from '../ledger/ledger.ts';
-import { collectReport } from './service.ts';
+import { collectReport, regress, setBaseline } from './service.ts';
 
 const task = (id: string): Task => ({
   id,
@@ -16,7 +16,7 @@ const task = (id: string): Task => ({
 });
 const suite: Suite = { name: 's', version: 1, createdAt: '2026-12-01T00:00:00Z', tasks: [task('a'), task('b')] };
 
-describe('collectReport: rounds', () => {
+describe('rounds', () => {
   let repo: TempRepo | undefined;
   afterEach(() => repo?.cleanup());
 
@@ -128,5 +128,62 @@ describe('collectReport: rounds', () => {
     expect(() => collectReport(path, { select: { round: 'r1' }, against: { until: '2026-12-03T00:00:00Z' } })).toThrow(/share 1 run\(s\)/);
     expect(() => collectReport(path, { against: { round: 'r1' } })).toThrow('also select the runs to compare');
     expect(() => collectReport(path, { select: { since: 'soon' } })).toThrow('invalid time range');
+  });
+
+  describe('baseline and regress', () => {
+    const [r1, r2, r3] = [{ round: 'r1' }, { round: 'r2' }, { round: 'r3' }];
+    const on = (configId: string) => ({ suite: 's', configId });
+
+    it('fixes only the selected runs as the baseline', async () => {
+      const path = await record([['x', 'a', true, 1], ['x', 'a', false, 2, 'r1'], ['x', 'b', true, 3, 'r2']]);
+      const all = setBaseline(path, on('x'));
+      expect(all.baseline.runIds).toHaveLength(3);
+      expect(all).not.toHaveProperty('selection');
+
+      const round = setBaseline(path, { ...on('x'), select: r1 });
+      expect(round).toMatchObject({ selection: r1, baseline: { runIds: ['2026-12-02-1'] }, scorecard: { overall: { runs: 1, passedRuns: 0 } } });
+      expect(setBaseline(path, { ...on('x'), select: { until: '2026-12-02T10:00:00Z' } }).baseline.runIds).toEqual(['2026-12-01-0']);
+    });
+
+    it('fixes the config version of the selected round, not the newest one', async () => {
+      const edited: AgentConfig = { id: 'x', adapter: 'fake', model: 'new' };
+      const path = await record([['x', 'a', true, 1, 'r1'], [edited, 'a', false, 2, 'r2']]);
+      expect(setBaseline(path, { ...on('x'), select: r1 }).baseline.runIds).toEqual(['2026-12-01-0']);
+      expect(setBaseline(path, on('x')).baseline.runIds).toEqual(['2026-12-02-1']);
+    });
+
+    it('keeps the old baseline when nothing matches', async () => {
+      const path = await record([['x', 'a', true, 1, 'r1'], ['y', 'a', true, 2, 'r2']]);
+      setBaseline(path, on('x'));
+      expect(() => setBaseline(path, { ...on('x'), select: r2 })).toThrow('no runs of s@v1 with config "x" match round "r2"; rounds with runs: r1');
+      expect(() => setBaseline(path, { ...on('z'), select: r1 })).toThrow('no runs of s@v1 with config "z"; run doki run first');
+      expect((await regress(path, on('y'))).baseline).toMatchObject({ configId: 'x', overall: { runs: 1 } });
+    });
+
+    it('judges only the selected runs of another config', async () => {
+      const path = await record([['x', 'a', true, 1, 'r1'], ['y', 'a', true, 1, 'r1'], ['y', 'a', false, 2, 'r2']]);
+      setBaseline(path, on('x'));
+      const all = await regress(path, on('y'));
+      expect(all.overall.candidate).toMatchObject({ passedRuns: 1, scoredRuns: 2 });
+      expect(all).not.toHaveProperty('selection');
+      expect(all).not.toHaveProperty('excludedRuns');
+
+      expect(await regress(path, { ...on('y'), select: r2 })).toMatchObject({
+        selection: r2,
+        excludedRuns: 0,
+        overall: { baseline: { passedRuns: 1, scoredRuns: 1 }, candidate: { passedRuns: 0, scoredRuns: 1 } },
+        passed: false,
+      });
+      expect((await regress(path, { ...on('y'), select: { until: '2026-12-02T00:00:00Z' } })).passed).toBe(true);
+      await expect(regress(path, { ...on('y'), select: r3 })).rejects.toThrow('match round "r3"; rounds with runs: r1, r2');
+    });
+
+    it('never compares a run of the baseline with itself', async () => {
+      const path = await record([['x', 'a', true, 1, 'r1'], ['x', 'a', false, 2, 'r2']]);
+      setBaseline(path, { ...on('x'), select: r1 });
+      const report = await regress(path, { ...on('x'), select: { since: '2026-12-01T00:00:00Z' } });
+      expect(report).toMatchObject({ excludedRuns: 1, candidate: { overall: { runs: 1, passedRuns: 0 } } });
+      await expect(regress(path, { ...on('x'), select: r1 })).rejects.toThrow('all 1 runs of s@v1 with config "x" in round "r1" belong to the baseline');
+    });
   });
 });

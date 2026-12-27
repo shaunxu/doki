@@ -76,4 +76,26 @@ describe('doki baseline and regress', () => {
     expect(lenient.error).toBeUndefined();
     expect(JSON.parse(lenient.out)).toMatchObject({ passed: true, regressedTasks: [expect.stringMatching(/^add-numbers/)] });
   });
+
+  it('uses the runs of one round or time range', async () => {
+    await setup();
+    await doki(['run', '--suite', 'math', '--config', 'good', '--round', 'r1']);
+    await doki(['run', '--suite', 'math', '--config', 'good', '--round', 'r2', '--repeat', '1'], writes(addV1));
+
+    const set = await doki(['baseline', 'set', '--suite', 'math', '--config', 'good', '--round', 'r1']);
+    expect(set.out).toContain('Baseline of math set to good (2 runs)\nCounted: round "r1"');
+
+    const second = await doki(['regress', '--suite', 'math', '--config', 'good', '--round', 'r2']);
+    expect(second.error).toMatchObject({ exitCode: 1 });
+    expect(second.out).toContain('Counted: round "r2", 1 run(s)\n');
+    expect(second.out).toContain('Pass rate     0%  (baseline 100%, -100 pts)');
+
+    const since = await doki(['regress', '--suite', 'math', '--config', 'good', '--since', '2020-01-01']);
+    expect(since.out).toMatch(/Counted: runs started from 2020-01-01 00:00 \(UTC.*\), 1 run\(s\); left out 2 that belong to the baseline/);
+    const json = await doki(['regress', '--suite', 'math', '--config', 'good', '--round', 'r2', '--json']);
+    expect(JSON.parse(json.out)).toMatchObject({ selection: { round: 'r2' }, excludedRuns: 0 });
+
+    expect(String((await doki(['regress', '--suite', 'math', '--config', 'good', '--round', 'r1'])).error)).toMatch(/belong to the baseline/);
+    expect(String((await doki(['baseline', 'set', '--suite', 'math', '--config', 'good', '--round', 'r9'])).error)).toMatch(/rounds with runs: r1, r2/);
+  });
 });

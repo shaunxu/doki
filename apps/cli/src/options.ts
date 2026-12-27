@@ -1,4 +1,4 @@
-import { InvalidArgumentError } from 'commander';
+import { InvalidArgumentError, Option } from 'commander';
 import { ROUND_PATTERN, type RunSelection } from '@doki/schema';
 
 /** Commander parser for non-negative integer options. */
@@ -39,4 +39,26 @@ export function parseSelection(value: string): RunSelection {
   const [since, until] = parts;
   if (parts.length > 2 || (!since && !until)) throw new InvalidArgumentError('expected a round name or a time range such as 2026-12-24..2026-12-25');
   return { ...(since ? { since: parseTime(since) } : {}), ...(until ? { until: parseTime(until) } : {}) };
+}
+
+/** Values of the options in `selectionOptions`. */
+export interface SelectionFlags {
+  round?: string;
+  since?: string;
+  until?: string;
+}
+
+/** `--round`, `--since` and `--until`, the same for every command that works on recorded runs. */
+export const selectionOptions = (): Option[] => [
+  new Option('--round <name>', 'only count the runs of this round (see doki run --round)').argParser(parseRound),
+  new Option('--since <time>', 'only count runs started at or after this time, e.g. 2026-12-25 or 2026-12-25T14:00').argParser(parseTime),
+  new Option('--until <time>', 'only count runs started before this time').argParser(parseTime),
+];
+
+export function toSelection({ round, since, until }: SelectionFlags): RunSelection {
+  return {
+    ...(round !== undefined ? { round } : {}),
+    ...(since !== undefined ? { since } : {}),
+    ...(until !== undefined ? { until } : {}),
+  };
 }

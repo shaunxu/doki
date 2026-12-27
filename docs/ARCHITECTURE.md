@@ -149,8 +149,8 @@ doki/
 ### 基线与达标判定
 
 - **成绩单**（`buildScorecard`）：一个配置在一个题目集版本上的结果。只取该配置最新版本（按配置哈希）的 Run；通过率、平均费用和耗时只统计计分的 Run（`void` 除外）；平均用例通过比例只统计计分且读到用例数的 Run；“全稳定题”指计分的 Run 全部通过的题；按任务类型拆分。成绩单和 `doki regress` 输出显示平均用例通过比例（后者与基线对比），但它不参与达标判定。
-- **基线**：`doki baseline set --suite <name[@vN]> --config <id>` 把该配置当前的 Run 固定为题目集的基线，存在 `.doki/baselines/<suite>.json`（记录 Run id，之后新增的 Run 不影响基线）。每个题目集一个基线。基线引用本地的 Run，所以和 `runs/` 一样不提交。
-- **达标判定**：`doki regress --suite <name> --config <id>` 在基线的题目集版本上比较，只比较两边都有计分 Run 的题。和基线是同一配置时，只用基线之后的新 Run。规则（`doki.config` 的 `regress`，可被命令行参数覆盖）：
+- **基线**：`doki baseline set --suite <name[@vN]> --config <id>` 把该配置当前的 Run 固定为题目集的基线，存在 `.doki/baselines/<suite>.json`（记录 Run id，之后新增的 Run 不影响基线）。`--round`、`--since`、`--until` 只取选中的 Run（见“轮次”）。每个题目集一个基线。基线引用本地的 Run，所以和 `runs/` 一样不提交。
+- **达标判定**：`doki regress --suite <name> --config <id>` 在基线的题目集版本上比较，只比较两边都有计分 Run 的题。基线引用的 Run 不会再作为候选，所以和基线是同一配置时，需要基线以外的 Run。`--round`、`--since`、`--until` 只用选中的 Run 作为候选，基线仍是已保存的那组。选中的 Run 与基线重叠时，排除重叠的并在输出中说明个数（`excludedRuns`）；全部重叠时报错。规则（`doki.config` 的 `regress`，可被命令行参数覆盖）：
 
 | 规则 | 默认值 | 含义 |
 |---|---|---|
@@ -171,7 +171,7 @@ doki/
 - `doki report --round <name>` 只统计该轮；`--since`（含）、`--until`（不含）按 Run 的开始时间筛选，用于没有轮次的旧 Run。时间不带时区时按本地时间，只写日期时指当天 0 点。给人看的时间（HTML 报表、命令行输出和报错）统一用 schema 的 `formatTime()` 显示为本机的本地时间并带时区偏移，如 `2026-12-25 14:00 (UTC+08:00)`；`.doki/` 中的数据和 `--json` 输出保持 ISO 8601 UTC。没有匹配的 Run 时报错，并列出已有的轮次。
 - `--against <轮次或 since..until>` 把选中的 Run 和另一组比较（`compareRuns`）：按配置给出通过率、全稳定题数、平均费用和耗时的变化，以及通过率有变化的题。只统计两边都有计分 Run 的题；计分 Run 数不同的题（例如某一轮没跑完）、两轮之间配置改过时，另外给出提示。两组 Run 不能重叠。
 - 筛选先于“只取配置最新版本”：选中旧的一轮时，用的是该轮中的配置版本。
-- `doki baseline set` 和 `doki regress` 不区分轮次。
+- `doki baseline set` 和 `doki regress` 也支持 `--round`、`--since`、`--until`，规则相同，只在指定配置的 Run 中选择；输出和 `--json`（`selection`）标明统计了哪些 Run。不指定时用该配置最新版本的全部 Run。报表的“对比基线”一节不读基线引用的 Run，而是用基线配置在当前统计范围内的 Run。
 
 报表内容：
 
@@ -291,8 +291,8 @@ export default {
 | `doki suite review` | 校验草稿，检查题面是否泄露答案；有错误时退出码为 1 |
 | `doki suite save <name>` | 把草稿固定为题目集的新版本；题目未变时不保存；有泄露警告时需要 `--force` |
 | `doki suite list` | 列出题目集的最新版本 |
-| `doki baseline set --suite <name[@vN]> --config <id>` | 把该配置当前的 Run 设为题目集的基线 |
-| `doki regress --suite <name> --config <id> [--json]` | 与基线比较，输出成绩单、退化题和判定结果；不达标时退出码为 1 |
+| `doki baseline set --suite <name[@vN]> --config <id> [--round <name>] [--since/--until <time>]` | 把该配置当前的（或选中的）Run 设为题目集的基线 |
+| `doki regress --suite <name> --config <id> [--round <name>] [--since/--until <time>] [--json]` | 与基线比较（可只用一个轮次或时间范围的 Run），输出成绩单、退化题和判定结果；不达标时退出码为 1 |
 | `doki report [--suite <name[@vN]>] [--round <name>] [--since/--until <time>] [--against <round\|since..until>] [--open]` | 生成静态 HTML 报表：对比矩阵与费用-通过率散点图；可只统计一个轮次或时间范围，并与另一组 Run 对比 |
 | `doki judge [--suite <name[@vN]>] [--config <id>]` | 用当前规则重新评判已记录的 Run，覆盖原 Verdict |
 | `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 及其 Verdict 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义；`--sandbox` 选择隔离器；`--round` 指定轮次 |
