@@ -1,4 +1,4 @@
-import { suspectTaskIds, type RegressRules, type TaskType } from '@doki/schema';
+import { suspectTaskIds, type RegressRules, type RunSelection, type TaskType } from '@doki/schema';
 import { aggregate, buildScorecard, taskScores, type Aggregate, type RunResult, type Scorecard } from './scorecard.ts';
 
 export const DEFAULT_REGRESS_RULES: Required<RegressRules> = { maxPassRateDrop: 0.05, maxCostRatio: 1.2, maxRegressedTasks: 2 };
@@ -12,6 +12,10 @@ export interface RegressCheck {
 }
 
 export interface RegressReport {
+  /** The candidate's runs asked for, when not all of them. */
+  selection?: RunSelection;
+  /** With a selection: how many of the selected runs were left out because the baseline consists of them. */
+  excludedRuns?: number;
   baseline: Scorecard;
   candidate: Scorecard;
   /** Tasks scored on both sides; every comparison below is limited to them. */

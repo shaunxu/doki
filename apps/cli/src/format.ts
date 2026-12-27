@@ -1,4 +1,5 @@
 import type { Aggregate, RegressReport, Scorecard } from '@doki/core';
+import { describeSelection } from '@doki/schema';
 
 export const percent = (rate: number | null) => (rate === null ? '-' : `${Math.round(rate * 100)}%`);
 export const dollars = (usd: number | undefined) => (usd === undefined ? '-' : `$${usd < 0.1 ? usd.toFixed(4) : usd.toFixed(2)}`);
@@ -52,6 +53,9 @@ export function formatReport(report: RegressReport): string[] {
   const vs = (value: string, base: string, delta: string) => `${value}  (baseline ${base}${delta ? `, ${delta}` : ''})`;
   const lines = [
     `Config: ${report.candidate.configId}    Suite: ${report.baseline.suite.name}@v${report.baseline.suite.version}    Baseline: ${report.baseline.configId}`,
+    ...(report.selection
+      ? [`Counted: ${describeSelection(report.selection)}, ${report.candidate.overall.runs} run(s)${report.excludedRuns ? `; left out ${report.excludedRuns} that belong to the baseline` : ''}`]
+      : []),
     `Compared on ${report.comparedTasks.length} task(s) scored on both sides`,
     rule,
     row('Pass rate', vs(percent(c.passRate), percent(b.passRate), change(c.passRate, b.passRate, 'points'))),

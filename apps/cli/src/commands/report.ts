@@ -5,15 +5,12 @@ import { DOKI_DIR, RUNS_DIR, createDoki } from '@doki/core';
 import { renderReport } from '@doki/report';
 import { describeSelection, type RunSelection } from '@doki/schema';
 import type { CliContext } from '../context.ts';
-import { parseRound, parseSelection, parseTime } from '../options.ts';
+import { parseSelection, selectionOptions, toSelection, type SelectionFlags } from '../options.ts';
 import { parseSuiteRef } from './run.ts';
 
-interface ReportFlags {
+interface ReportFlags extends SelectionFlags {
   repo: string;
   suite?: string;
-  round?: string;
-  since?: string;
-  until?: string;
   against?: RunSelection;
   out?: string;
   open?: boolean;
@@ -21,14 +18,13 @@ interface ReportFlags {
 }
 
 export function registerReport(program: Command, { io, adapters }: CliContext): void {
-  program
+  const report = program
     .command('report')
     .description('Write a static HTML report: comparison matrix, cost against pass rate, failure reasons and every run per task')
     .option('-C, --repo <path>', 'repository', io.cwd)
-    .option('--suite <name[@vN]>', 'only this suite (default: every suite with runs)')
-    .option('--round <name>', 'only count the runs of this round (see doki run --round)', parseRound)
-    .option('--since <time>', 'only count runs started at or after this time, e.g. 2026-12-25 or 2026-12-25T14:00', parseTime)
-    .option('--until <time>', 'only count runs started before this time', parseTime)
+    .option('--suite <name[@vN]>', 'only this suite (default: every suite with runs)');
+  for (const option of selectionOptions()) report.addOption(option);
+  report
     .option('--against <round|since..until>', 'compare the selected runs with those of another round or time range', parseSelection)
     .option('--out <file>', 'where to write the report (default: .doki/report.html)')
     .option('--open', 'open the report in the default browser')
@@ -36,11 +32,7 @@ export function registerReport(program: Command, { io, adapters }: CliContext): 
     .action(async (opts: ReportFlags) => {
       const doki = createDoki({ repo: opts.repo, adapters });
       const ref = opts.suite ? parseSuiteRef(opts.suite) : undefined;
-      const select: RunSelection = {
-        ...(opts.round !== undefined ? { round: opts.round } : {}),
-        ...(opts.since !== undefined ? { since: opts.since } : {}),
-        ...(opts.until !== undefined ? { until: opts.until } : {}),
-      };
+      const select = toSelection(opts);
       if (opts.against && Object.keys(select).length === 0) {
         program.error('error: --against needs --round, --since or --until to select the runs to compare', { exitCode: 2 });
       }
