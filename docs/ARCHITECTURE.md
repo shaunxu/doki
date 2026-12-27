@@ -158,7 +158,7 @@ doki/
 | `maxCostRatio` | 1.2 | 平均每次 Run 的费用最多是基线的 1.2 倍；任一边没有费用数据时不比较 |
 | `maxRegressedTasks` | 2 | 退化题最多 2 道。退化题指基线通过率 ≥ 50%、这次 < 50% 的题 |
 
-  不达标时退出码为 1，可用于脚本；`--json` 输出完整报告。
+  不达标时退出码为 1，可用于脚本；`--json` 输出完整报告。所有命令的输出被读取方提前关闭时（如 `| head`），丢弃剩余输出，命令照常执行完并保留自己的退出码。
 
 - **可疑题目**：所有配置的所有计分 Run 都失败，但平均用例通过比例不低于 80%（`SUSPECT_CASE_PASS_RATE`）的题。这类题的测试往往检查调用次数、具体参数等实现细节，换一种正确实现也会失败。判定函数 `isSuspectTask` / `suspectTaskIds` 放在 schema 中，`doki regress`（core）和报表（report）共用同一规则。`doki regress` 在比较的题中找出可疑题目（`suspectTasks`），并给出去掉它们之后两边的统计（`withoutSuspect`），命令行输出 “Suspect” 和 “Without them” 两行及提示；只作参考，达标判定仍统计所有题。
 
