@@ -46,6 +46,8 @@ doki report --round r2 --against r1 --open
 doki regress --suite bugfix --config opencode --round r2  # 只判定这一轮是否达标
 ```
 
+`doki run` 开始前会根据历史运行预估费用和耗时，并请你确认；在脚本中用 `--yes` 跳过，用 `--max-cost 2` 限制预估费用（美元）。
+
 任何时候都可以运行 `doki doctor` 查看下一步该做什么。
 
 ## 开发

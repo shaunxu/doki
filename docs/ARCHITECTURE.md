@@ -122,6 +122,16 @@ doki/
 - **哪些适合提交进仓库**：`suites/` 和 `configs/` 可以由用户选择提交，团队成员就能用同一份题目集评估、比较结果；`runs/`、`baselines/`、`candidates.json`、`verify/`、`draft.json`、`report.html` 是本地数据，应加入 `.gitignore`（由 `doki init` 写入）。Doki 自己的开发仓库忽略整个 `.doki/`。
 - 建题过程中的中间文件也放在 `.doki/`：`candidates.json`（`mine --verify` 通过验证的候选）和 `draft.json`（待确认的题目集草稿，用户直接编辑题面）。
 
+### 运行前预估
+
+`doki run` 在开始前用 `estimateRun`（计算在纯函数 `estimateRuns`）预估本次的费用和总耗时，打印后请用户确认：
+
+- **依据**：账本中同名题目集（任意版本）里同一道题的历史 Run，`error` 的不算。每道题只用最接近的一组：同一配置（哈希相同）> 同一宿主的其他配置 > 其他宿主，取平均后乘以次数。没跑过的题按其他题的平均值算。
+- **耗时**：Run 的 `durationMs` 含检出、安装和判卷。标准答案预检没有单独计时，按同一题“总耗时减去 Agent 耗时”估算，每题一次。
+- **说明依据**：输出写明用了多少次 Run、有多少来自其他配置、多少题没跑过。没有历史时不猜数字，提示先用 `--task <id> --repeat 1` 试跑；历史 Run 都没有费用时只给耗时。
+- **确认**：stdin 和 stderr 都是终端时询问，回车表示开始；拒绝时以 1 退出。`--yes` 跳过；非交互环境（CI）没有 `CliIO.confirm`，直接开始。
+- **上限**：`--max-cost <usd>` 在预估超过上限时不开始，以 1 退出，`--yes` 和非交互环境同样生效。费用无法预估时也不开始，因为无法保证不超。它只比较预估，不会在运行途中停止。
+
 ### 评判
 
 每次 Run 结束后，runner 调用 `judgeRun(run)` 生成 Verdict 并存入账本。`judgeRun` 是纯函数，只依据 Run 中记录的事实；评判规则修改后，可用 `doki judge` 重新评判已有的 Run。
@@ -295,7 +305,7 @@ export default {
 | `doki regress --suite <name> --config <id> [--round <name>] [--since/--until <time>] [--json]` | 与基线比较（可只用一个轮次或时间范围的 Run），输出成绩单、退化题和判定结果；不达标时退出码为 1 |
 | `doki report [--suite <name[@vN]>] [--round <name>] [--since/--until <time>] [--against <round\|since..until>] [--open]` | 生成静态 HTML 报表：对比矩阵与费用-通过率散点图；可只统计一个轮次或时间范围，并与另一组 Run 对比 |
 | `doki judge [--suite <name[@vN]>] [--config <id>]` | 用当前规则重新评判已记录的 Run，覆盖原 Verdict |
-| `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 及其 Verdict 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义；`--sandbox` 选择隔离器；`--round` 指定轮次 |
+| `doki run --suite <name[@vN]> --config <id> --repeat 3` | 用一个配置跑完题目集，每次 Run 及其 Verdict 写入账本；配置取自 `doki.config` 的 `agents`，也可用 `--adapter`（和 `--model`）临时定义；`--sandbox` 选择隔离器；`--round` 指定轮次；开始前打印预估并确认，`--yes` 跳过，`--max-cost` 设上限 |
 
 题面确认采用“编辑文件”的方式：core 不读取输入，交互式确认以后可以由 TUI 或 Web 界面在同一套 API 上实现。
 

@@ -7,6 +7,8 @@ export interface CliIO {
   cwd: string;
   /** Opens a file in the default application (e.g. a report in the browser). */
   open(path: string): void;
+  /** Asks a yes/no question. Absent when nobody can answer, e.g. in CI. */
+  confirm?(question: string): Promise<boolean>;
 }
 
 /** What every command needs; injected so tests can capture output and swap adapters. */

@@ -8,7 +8,8 @@ import { mine, type MineOptions, type MineResult } from './mine/mine.ts';
 import { verify, type VerifyOptions, type VerifyResult, type VerifyTarget } from './verify/verify.ts';
 import type { Candidate } from './mine/mine.ts';
 import type { Run } from '@doki/schema';
-import { startRun, type StartRunOptions } from './runner/service.ts';
+import { estimateRun, startRun, type StartRunOptions } from './runner/service.ts';
+import type { RunEstimate } from './runner/estimate.ts';
 import { judgeStoredRuns, type JudgedRun } from './judge/service.ts';
 import { collectReport, regress, setBaseline, type BaselineOptions, type BaselineResult, type RegressOptions, type ReportOptions } from './analysis/service.ts';
 import type { RegressReport } from './analysis/regress.ts';
@@ -75,6 +76,8 @@ export interface Doki {
   /** Fixes the draft as a new (immutable) version of suite `name`. */
   saveSuite(name: string, options?: Parameters<typeof saveDraftAsSuite>[2]): ReturnType<typeof saveDraftAsSuite>;
   listSuites(): ReturnType<typeof listSuites>;
+  /** Expected cost and time of `run` with the same options, from earlier runs of the same tasks. Starts nothing. */
+  estimateRun(options: StartRunOptions): Promise<RunEstimate>;
   /** Runs a suite with one config, recording every run in the ledger. Emits progress through `onEvent`. */
   run(options: StartRunOptions): Promise<Run[]>;
   /** Re-judges stored runs and overwrites their verdicts. */
@@ -126,6 +129,7 @@ export function createDoki(options: DokiOptions): Doki {
     reviewDraft: () => reviewCurrentDraft(repo),
     saveSuite: (name, options) => saveDraftAsSuite(repo, name, options),
     listSuites: () => listSuites(repo),
+    estimateRun: (options) => estimateRun(repo, adapters, options),
     run: (options) => startRun(repo, adapters, options, sandboxes),
     judge: (filter) => judgeStoredRuns(repo, filter),
     setBaseline: (options) => setBaseline(repo, options),

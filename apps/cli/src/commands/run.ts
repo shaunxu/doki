@@ -1,8 +1,9 @@
 import type { Command } from 'commander';
-import { createDoki, type RunEvent } from '@doki/core';
+import { createDoki, type RunEstimate, type RunEvent, type StartRunOptions } from '@doki/core';
 import type { CheatingSignKind, Run, Verdict } from '@doki/schema';
 import type { CliContext, CliIO } from '../context.ts';
-import { parsePositive, parseRound } from '../options.ts';
+import { dollars, formatEstimate } from '../format.ts';
+import { parseDollars, parsePositive, parseRound } from '../options.ts';
 
 interface RunFlags {
   repo: string;
@@ -21,6 +22,8 @@ interface RunFlags {
   regression?: string;
   referenceCheck: boolean;
   sandbox?: string;
+  maxCost?: number;
+  yes?: boolean;
 }
 
 /** `name` or `name@v3`. */
@@ -81,6 +84,12 @@ export function summarize(total: number, verdicts: readonly Verdict[]): string {
   return `${total} runs: ${count('passed')} passed, ${count('failed')} failed${voids}${rate}`;
 }
 
+/** Why the estimate is not within the limit; undefined when it is. */
+function overLimit({ costUsd }: RunEstimate, maxCost: number): string | undefined {
+  if (costUsd === undefined) return `cannot tell whether this stays within --max-cost ${dollars(maxCost)}: no earlier run of these tasks reported a cost`;
+  return costUsd > maxCost ? `the estimated cost ${dollars(costUsd)} is over --max-cost ${dollars(maxCost)}` : undefined;
+}
+
 export function registerRun(program: Command, { io, adapters, sandboxes }: CliContext): void {
   program
     .command('run')
@@ -101,31 +110,44 @@ export function registerRun(program: Command, { io, adapters, sandboxes }: CliCo
     .option('--no-reference-check', 'skip checking that each reference solution still passes here')
     .option('--keep-worktrees', 'keep each run\'s worktree in .doki/runs/<id>/worktree')
     .option('--sandbox <name>', 'where agents run: auto, a sandbox name (see doki doctor) or none (default: doki.config, else auto)')
+    .option('--max-cost <usd>', 'do not start when the estimated cost is higher, or not known', parseDollars)
+    .option('-y, --yes', 'start without asking')
     .action(async (opts: RunFlags) => {
       if (opts.model && !opts.adapter) program.error('error: --model needs --adapter to define the config', { exitCode: 2 });
       const { name, version } = parseSuiteRef(opts.suite);
+      const doki = createDoki({ repo: opts.repo, adapters, ...(sandboxes ? { sandboxes } : {}) });
+      const options: StartRunOptions = {
+        suite: name,
+        ...(version !== undefined ? { suiteVersion: version } : {}),
+        configId: opts.config,
+        ...(opts.adapter ? { define: { adapter: opts.adapter, ...(opts.model ? { model: opts.model } : {}) } } : {}),
+        ...(opts.repeat !== undefined ? { repeat: opts.repeat } : {}),
+        ...(opts.round !== undefined ? { round: opts.round } : {}),
+        ...(opts.task ? { taskIds: opts.task } : {}),
+        ...(opts.setup ? { setupCommand: opts.setup } : {}),
+        ...(opts.timeout !== undefined ? { agentTimeoutMs: opts.timeout * 60_000 } : {}),
+        ...(opts.testTimeout !== undefined ? { testTimeoutMs: opts.testTimeout * 60_000 } : {}),
+        keepWorktrees: opts.keepWorktrees ?? false,
+        ...(opts.build ? { buildCommand: opts.build } : {}),
+        ...(opts.regression ? { regressionCommand: opts.regression } : {}),
+        checkReference: opts.referenceCheck,
+        ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
+      };
+      const estimate = await doki.estimateRun(options);
+      for (const line of formatEstimate(estimate)) io.out(line);
+      const problem = opts.maxCost !== undefined ? overLimit(estimate, opts.maxCost) : undefined;
+      if (problem) program.error(`doki: ${problem}; nothing was started`, { exitCode: 1, code: 'doki.maxCost' });
+      if (!opts.yes && io.confirm && !(await io.confirm('Start?'))) {
+        program.error('doki: nothing was started', { exitCode: 1, code: 'doki.declined' });
+      }
       const controller = new AbortController();
       const onSigint = () => controller.abort(new Error('interrupted'));
       process.once('SIGINT', onSigint);
       const report = reporter(io);
       const verdicts: Verdict[] = [];
       try {
-        const runs = await createDoki({ repo: opts.repo, adapters, ...(sandboxes ? { sandboxes } : {}) }).run({
-          suite: name,
-          ...(version !== undefined ? { suiteVersion: version } : {}),
-          configId: opts.config,
-          ...(opts.adapter ? { define: { adapter: opts.adapter, ...(opts.model ? { model: opts.model } : {}) } } : {}),
-          ...(opts.repeat !== undefined ? { repeat: opts.repeat } : {}),
-          ...(opts.round !== undefined ? { round: opts.round } : {}),
-          ...(opts.task ? { taskIds: opts.task } : {}),
-          ...(opts.setup ? { setupCommand: opts.setup } : {}),
-          ...(opts.timeout !== undefined ? { agentTimeoutMs: opts.timeout * 60_000 } : {}),
-          ...(opts.testTimeout !== undefined ? { testTimeoutMs: opts.testTimeout * 60_000 } : {}),
-          keepWorktrees: opts.keepWorktrees ?? false,
-          ...(opts.build ? { buildCommand: opts.build } : {}),
-          ...(opts.regression ? { regressionCommand: opts.regression } : {}),
-          checkReference: opts.referenceCheck,
-          ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
+        const runs = await doki.run({
+          ...options,
           signal: controller.signal,
           onEvent: (event) => {
             if (event.type === 'run-end') verdicts.push(event.verdict);

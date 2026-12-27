@@ -22,14 +22,14 @@ describe('doki run', () => {
   let repo: TempRepo | undefined;
   afterEach(() => repo?.cleanup());
 
-  async function doki(args: string[], sandboxes?: readonly Sandbox[]) {
+  async function doki(args: string[], sandboxes?: readonly Sandbox[], confirm?: (question: string) => Promise<boolean>, adapters = [fixes]) {
     const out: string[] = [];
     const err: string[] = [];
     let error: unknown;
     try {
       await run(['node', 'doki', ...args], {
-        io: { out: (l) => out.push(l), err: (l) => err.push(l), cwd: repo!.path },
-        adapters: [fixes],
+        io: { out: (l) => out.push(l), err: (l) => err.push(l), cwd: repo!.path, ...(confirm ? { confirm } : {}) },
+        adapters,
         sandboxes: sandboxes ?? [passThroughSandbox()],
       });
     } catch (e) {
@@ -67,6 +67,58 @@ describe('doki run', () => {
     } finally {
       ledger.close();
     }
+  });
+
+  it('shows an estimate first and asks before starting', async () => {
+    await setup();
+    const priced = { ...fixes, parseOutput: () => ({ costUsd: 0.5 }) };
+    const asked: string[] = [];
+    const answer = (yes: boolean) => async (question: string) => {
+      asked.push(question);
+      return yes;
+    };
+    const start = (args: string[], yes?: boolean) =>
+      doki(['run', '--suite', 'math', '--config', 'p', '--adapter', 'fake', ...args], undefined, yes === undefined ? undefined : answer(yes), [priced]);
+    const recorded = () => {
+      const ledger = openLedger(repo!.path);
+      try {
+        return ledger.listRuns().length;
+      } finally {
+        ledger.close();
+      }
+    };
+
+    // Declined: nothing runs.
+    const declined = await start(['--repeat', '1'], false);
+    expect(declined.out).toBe(
+      'Estimate for math@v1 with p: 1 task(s) × 1 = 1 runs, cost and time unknown\n' +
+        '  No earlier runs of these tasks. To find out cheaply, run one first: --task <id> --repeat 1',
+    );
+    expect(declined.error).toMatchObject({ exitCode: 1, message: expect.stringContaining('nothing was started') });
+    expect(recorded()).toBe(0);
+
+    // A limit cannot be kept without knowing the cost.
+    expect((await start(['--repeat', '1', '--max-cost', '5'])).error).toMatchObject({ exitCode: 1, message: expect.stringContaining('cannot tell') });
+    expect(recorded()).toBe(0);
+
+    expect((await start(['--repeat', '1'], true)).error).toBeUndefined();
+    expect(recorded()).toBe(1);
+    expect(asked).toEqual(['Start?', 'Start?']);
+
+    // --yes does not ask, and neither does a terminal nobody sits at; the limit holds for both.
+    const over = await start(['--repeat', '3', '--max-cost', '1', '--yes'], true);
+    expect(over.out).toMatch(/^Estimate for math@v1 with p: 1 task\(s\) × 3 = 3 runs, about \$1\.50, about 1m\n {2}Based on earlier runs of these tasks: 1 with this config$/);
+    expect(over.error).toMatchObject({ exitCode: 1, message: expect.stringContaining('the estimated cost $1.50 is over --max-cost $1.00') });
+    expect(recorded()).toBe(1);
+    expect((await start(['--repeat', '1', '--max-cost', '1', '--yes'], false)).error).toBeUndefined();
+    expect((await start(['--repeat', '1'])).error).toBeUndefined();
+    expect(recorded()).toBe(3);
+    expect(asked).toHaveLength(2);
+
+    // Another config of the same host, and an edited one, rest on these runs, with a warning.
+    const other = await doki(['run', '--suite', 'math', '--config', 'p', '--adapter', 'fake', '--model', 'm', '--max-cost', '0'], undefined, undefined, [priced]);
+    expect(other.out).toContain('about $1.50');
+    expect(other.out).toContain('3 with other configs of the same host\n  ! Other configs can cost');
   });
 
   it('warns when agents run without a sandbox', async () => {

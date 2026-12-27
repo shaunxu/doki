@@ -12,6 +12,7 @@ import { registerReport } from './commands/report.ts';
 import { registerMine } from './commands/mine.ts';
 import { registerRun } from './commands/run.ts';
 import { registerSuite } from './commands/suite.ts';
+import { askYesNo } from './confirm.ts';
 import type { CliIO } from './context.ts';
 import { nextSteps, type Progress } from './next-steps.ts';
 
@@ -61,6 +62,10 @@ export function createProgram(deps: CliDeps = {}): Command {
     err: (line) => process.stderr.write(`${line}\n`),
     cwd: process.cwd(),
     open: openWithDefaultApp,
+    // Asked on stderr, so it stays visible when stdout is redirected. Injected io brings its own, or none.
+    ...(!deps.io && process.stdin.isTTY && process.stderr.isTTY
+      ? { confirm: (question: string) => askYesNo(question, process.stdin, process.stderr) }
+      : {}),
     ...deps.io,
   };
   const adapters = deps.adapters ?? builtinAdapters;
